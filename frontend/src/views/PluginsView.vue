@@ -119,7 +119,19 @@ onMounted(load)
             <span>{{ item.name }}</span>
             <span class="plugin-version">v{{ item.version }}</span>
           </div>
-          <el-switch :model-value="item.enabled" @change="(value) => toggle(item, Boolean(value))" />
+          <div class="plugin-state">
+            <el-tag :type="item.enabled ? 'success' : 'info'" size="small" :effect="item.enabled ? 'dark' : 'plain'">
+              {{ item.enabled ? '已启用' : '已停用' }}
+            </el-tag>
+            <el-switch
+              :model-value="item.enabled"
+              size="large"
+              inline-prompt
+              active-text="开"
+              inactive-text="关"
+              @change="(value) => toggle(item, Boolean(value))"
+            />
+          </div>
         </header>
         <p class="plugin-desc">{{ item.description }}</p>
         <div class="plugin-summary" :class="{ off: !item.enabled }">
@@ -195,8 +207,18 @@ onMounted(load)
   flex-direction: column;
   min-height: 190px;
   padding: 18px;
-  border: 1px solid var(--border);
+  border: none;
   border-radius: 8px;
+  background: var(--license-bg);
+  transition: background-color 0.2s ease;
+}
+
+
+.plugin-state {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
 }
 
 .plugin-head {
