@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "alist-strm"
-    version: str = "0.2.7"
+    version: str = "0.2.8"
     debug: bool = False
     host: str = "0.0.0.0"
     port: int = 5000

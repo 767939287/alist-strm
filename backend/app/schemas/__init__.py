@@ -144,8 +144,8 @@ class TaskIn(BaseModel):
     refresh_before_scan: bool = False
     ignore_dirs: str = Field(default="", max_length=1024)
     copy_enabled: bool = True
-    delay_min: int = Field(default=1, ge=0, le=600)
-    delay_max: int = Field(default=3, ge=0, le=600)
+    delay_min: int = Field(default=0, ge=0, le=600)
+    delay_max: int = Field(default=0, ge=0, le=600)
     plugin: dict[str, Any] = Field(default_factory=dict)
 
     @field_validator("name")

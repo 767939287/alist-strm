@@ -214,6 +214,10 @@ class TaskEngine:
                     "任务完成: 目录 {dirs_listed}，视频 {video_files}，新建 {strm_created}，"
                     "跳过 {strm_unchanged}，复制 {copied}，删除 {deleted}".format(**stats)
                 )
+                run_log.info(
+                    f"本次生成 {stats['strm_created']} 个 STRM，"
+                    f"跳过 {stats['strm_unchanged']} 个，复制 {stats['copied']} 个"
+                )
             except asyncio.CancelledError:
                 await self._finish_run(run_id, "canceled", error="用户取消")
                 run_log.warning("任务已取消")

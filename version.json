@@ -1,12 +1,12 @@
 {
     "stable": {
-        "version": "0.2.7",
+        "version": "0.2.8",
         "release_date": "2026-12-12",
         "download_url": "https://github.com/767939287/alist-strm/releases/latest",
-        "changelog": "v0.2.7：修复任务列表不显示运行状态；状态常驻轮询；CLI 显式 PUID 覆盖 cli.env。"
+        "changelog": "v0.2.8：新任务默认不限速；结束日志输出本次生成 STRM 数量。"
     },
     "beta": {
-        "version": "0.2.7",
+        "version": "0.2.8",
         "release_date": "2026-12-12",
         "download_url": "https://github.com/767939287/alist-strm/releases/latest",
         "changelog": "同 stable。"

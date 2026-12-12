@@ -78,8 +78,8 @@ const form = reactive({
   refresh_before_scan: false,
   ignore_dirs: '',
   copy_enabled: true,
-  delay_min: 1,
-  delay_max: 3,
+  delay_min: 0,
+  delay_max: 0,
 })
 
 const dialogTitle = computed(() => (editingId.value ? '编辑任务' : '添加任务'))
@@ -153,8 +153,8 @@ function resetForm() {
   form.refresh_before_scan = false
   form.ignore_dirs = ''
   form.copy_enabled = true
-  form.delay_min = 1
-  form.delay_max = 3
+  form.delay_min = 0
+  form.delay_max = 0
 }
 
 function openCreate() {
@@ -664,7 +664,9 @@ onBeforeUnmount(() => {
           <span class="delay-sep">~</span>
           <el-input-number v-model="form.delay_max" :min="0" :max="600" controls-position="right" />
         </div>
-        <div class="hint">仅在列目录、取直链等远程请求之间随机等待，本地写盘不延时</div>
+        <div class="hint">
+          0 = 不限速（最快，生成 STRM 推荐）；大于 0 时在列目录、下载复制文件后随机等待，用于降低网盘风控概率
+        </div>
       </el-form-item>
 
 
