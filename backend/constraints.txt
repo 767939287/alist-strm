@@ -1,7 +1,7 @@
 # Pinned versions used by the M0 dev environment and Docker builds.
 fastapi==0.115.6
-uvicorn[standard]==0.34.0
-sqlalchemy[asyncio]==2.0.36
+uvicorn==0.34.0
+sqlalchemy==2.0.36
 aiosqlite==0.20.0
 alembic==1.14.0
 pydantic-settings==2.7.0
