@@ -1,0 +1,37 @@
+# Changelog
+
+## v0.2.0（2026-12-12）
+
+重写版首个发布：FastAPI + Vue 3，替代原 Flask + jQuery 版本。
+
+### 后端
+
+- OpenList / AList v3 适配：令牌或账号密码登录、分页、强制刷新、`raw_url`/签名直链、超时与重试。
+- WebDAV（httpx PROPFIND）与本地文件系统适配。
+- 进程内任务引擎：增量/同步、目录 mtime 跳过、请求级随机延时、元数据复制、同步清理（含 `keep_nfo` 语义）。
+- APScheduler 定时任务、签名解析 `/s/...` 302、运行历史与实时 SSE 日志。
+- 插件执行：内容替换、自定义文件名、非法文件名、关键词过滤、扫描过滤、请求延时、Infuse ISO。
+- Webhook：QAS / CloudSaver / Emby 删除通知；触发记录可查。
+- 系统日志、系统信息、失效 STRM 校验/清理/域名替换、config.yaml 导出导入、旧库迁移脚本。
+
+### 前端
+
+- Vue 3 + Vite + TypeScript strict + Element Plus，SmartStrm 风格布局与暗色模式。
+- 任务/存储启用开关、搜索与批量操作、路径选择器、克隆、全量覆写、一键清除。
+- 运行历史弹窗、单次日志、任务日志弹窗、系统日志页、移动端侧栏。
+- 存储浏览文件操作、批量命名、分页、预览/复制直链/下载、从目录建任务。
+- 插件管理全局表单 + 任务级覆盖。
+
+### 部署
+
+```bash
+docker run -d --name alist-strm \
+  -p 5000:5000 \
+  -v /path/config:/config \
+  -v /path/strm:/strm \
+  -e AS_ADMIN_USERNAME=admin \
+  -e AS_ADMIN_PASSWORD=change-me \
+  ghcr.io/767939287/alist-strm:v0.2.0
+```
+
+镜像同时推送 `latest` 标签；Web 静态包见 Release 附件。

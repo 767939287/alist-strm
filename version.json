@@ -1,14 +1,14 @@
 {
     "stable": {
-        "version": "6.0.3",
-        "release_date": "2024-10-08",
-        "download_url": "https://your-server.com/downloads/stable-v6.1.0.zip",
-        "changelog": "修复了部分bug，优化了性能。"
+        "version": "0.2.0",
+        "release_date": "2026-12-12",
+        "download_url": "https://github.com/767939287/alist-strm/releases/latest",
+        "changelog": "重写版首个发布：FastAPI + Vue3、OpenList/WebDAV、任务引擎、实时日志、插件、Webhook、配置导入导出。"
     },
     "beta": {
-        "version": "6.1.0-beta",
-        "release_date": "2024-09-10",
-        "download_url": "https://your-server.com/downloads/beta-v6.1.0.zip",
-        "changelog": "新增功能：strm批量生成。"
+        "version": "0.2.0",
+        "release_date": "2026-12-12",
+        "download_url": "https://github.com/767939287/alist-strm/releases/latest",
+        "changelog": "同 stable。"
     }
 }

@@ -1,3 +1,7 @@
+> [!IMPORTANT]
+> 自 `v0.2.0` 起，`rewrite` 分支是全新重写版（FastAPI + Vue 3），部署与开发见 [DEVELOPMENT.md](DEVELOPMENT.md)；
+> Docker 镜像：`ghcr.io/767939287/alist-strm:v0.2.0`。以下内容为原 Flask 版本说明，保留作参考。
+
 # alist-strm
 
 本脚本是用来免挂载进行批量创建strm文件供emby、jellyfin等流媒体服务器使用的一个私人化脚本。
