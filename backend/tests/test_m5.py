@@ -145,3 +145,38 @@ def test_system_logs_tail_and_download(admin):
     download = admin.get("/api/system/logs/download")
     assert download.status_code == 200
     assert "line-1" in download.text
+
+
+def test_reload_yaml_applies_edits(admin, tmp_path):
+    import yaml as yaml_module
+    from app.services.config_snapshot import SNAPSHOT_PATH
+
+    storage = admin.post(
+        "/api/storages",
+        json={"name": "reload-storage", "driver": "local", "config": {"root": str(tmp_path)}},
+    ).json()
+    task = admin.post(
+        "/api/tasks",
+        json={
+            "name": "reload-task",
+            "storage_id": storage["id"],
+            "remote_path": "/old",
+            "local_name": "reload-out",
+        },
+    ).json()
+    admin.get("/api/config/export")
+    data = yaml_module.safe_load(SNAPSHOT_PATH.read_text(encoding="utf-8"))
+    for item in data["tasks"]:
+        if item["name"] == "reload-task":
+            item["remote_path"] = "/new"
+    SNAPSHOT_PATH.write_text(yaml_module.safe_dump(data, allow_unicode=True), encoding="utf-8")
+
+    reloaded = admin.post("/api/config/reload")
+    assert reloaded.status_code == 200, reloaded.text
+    tasks = {item["name"]: item for item in admin.get("/api/tasks").json()}
+    assert tasks["reload-task"]["remote_path"] == "/new"
+
+    data["tasks"] = []
+    SNAPSHOT_PATH.write_text(yaml_module.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    assert admin.post("/api/config/reload").status_code == 200
+    assert admin.get("/api/tasks").json() == []

@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.core.db import get_db
-from app.services.config_snapshot import dumps, export_data, import_data
+from app.services.config_snapshot import SNAPSHOT_PATH, dumps, export_data, import_data
 from app.services.scheduler import refresh_jobs
 
 router = APIRouter(
@@ -28,6 +28,22 @@ async def export_config(db: AsyncSession = Depends(get_db)) -> Response:
         media_type="application/x-yaml; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="config.yaml"'},
     )
+
+
+@router.post("/reload")
+async def reload_config(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
+    if not SNAPSHOT_PATH.exists():
+        raise HTTPException(status_code=404, detail="config.yaml 不存在")
+    try:
+        data = yaml.safe_load(SNAPSHOT_PATH.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise HTTPException(status_code=422, detail=f"YAML 解析失败: {exc}") from exc
+    try:
+        result = await import_data(db, data, replace=True)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await refresh_jobs()
+    return {"path": str(SNAPSHOT_PATH), **result}
 
 
 @router.post("/import")

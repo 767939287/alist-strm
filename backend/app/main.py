@@ -78,16 +78,14 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     if not total:
         logger.warning("首次初始化令牌: %s", settings.resolve_setup_token())
 
-    async with SessionLocal() as db:
-        storage_count = await db.scalar(select(func.count(Storage.id)))
-        task_count = await db.scalar(select(func.count(Task.id)))
-        if not storage_count and not task_count and SNAPSHOT_PATH.exists():
+    if SNAPSHOT_PATH.exists():
+        async with SessionLocal() as db:
             try:
                 data = yaml.safe_load(SNAPSHOT_PATH.read_text(encoding="utf-8"))
-                result = await import_data(db, data, replace=False)
-                logger.info("已从 config.yaml 导入: %s", result)
+                result = await import_data(db, data, replace=True)
+                logger.info("已按 config.yaml 加载配置: %s", result)
             except Exception:  # noqa: BLE001
-                logger.exception("导入 config.yaml 失败，忽略并继续启动")
+                logger.exception("加载 config.yaml 失败，继续使用数据库中的配置")
 
     await task_engine.recover_stale_runs()
     if settings.enable_scheduler and not scheduler.running:

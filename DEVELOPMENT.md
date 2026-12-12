@@ -117,7 +117,8 @@ docker compose -f docker/docker-compose.yml up -d --build
 - 失效校验/域名替换：任务操作列的扳手图标。
 - 插件：「插件管理」全局配置 7 个插件；任务编辑页「任务插件」可逐项覆盖（不勾选覆盖=用全局）。
 - Webhook：「系统设置 → Webhook」复制地址；支持 `{"task":"tv"}`、`{"strmtask":"tv,movie"}`、Emby 删除事件（仅清理本地 .strm）。
-- 配置镜像：每次写操作后生成 `{data_dir}/config.yaml`（0600）；也可 `GET /api/config/export` 下载、`POST /api/config/import` 导入。
+- 配置：`{data_dir}/config.yaml` 是配置来源（0600）。启动时按 YAML 加载存储/任务/插件/设置；UI 写操作会同步回 YAML；改完文件可在「设置 → 备份/恢复 → 重新加载 config.yaml」生效，无需重启。
+- 也可 `GET /api/config/export` 下载、`POST /api/config/import` 导入。用户、运行历史、目录缓存仍在 SQLite。
 - 旧库迁移：先启动新版一次完成建表，再执行
   `python scripts/migrate_v6.py --old-db /config/config.db --data-dir backend/data`；
   旧 Werkzeug 密码哈希仍可登录，登录后自动升级为 bcrypt。

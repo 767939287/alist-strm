@@ -122,12 +122,6 @@ async def import_data(db: AsyncSession, data: dict[str, Any], replace: bool = Fa
         raise ValueError("config.yaml 顶层必须是对象")
 
     errors: list[str] = []
-    if replace:
-        await db.execute(delete(Task))
-        await db.execute(delete(Storage))
-        await db.execute(delete(Plugin))
-        await db.flush()
-
     storages = {storage.name: storage for storage in (await db.scalars(select(Storage))).all()}
     for item in data.get("storages") or []:
         if not isinstance(item, dict):
@@ -152,6 +146,22 @@ async def import_data(db: AsyncSession, data: dict[str, Any], replace: bool = Fa
     await db.flush()
 
     tasks = {task.name: task for task in (await db.scalars(select(Task))).all()}
+    plugin_map = {plugin.key: plugin for plugin in (await db.scalars(select(Plugin))).all()}
+    yaml_storage_names = {
+        str(item.get("name") or "").strip()
+        for item in (data.get("storages") or [])
+        if isinstance(item, dict)
+    }
+    yaml_task_names = {
+        str(item.get("name") or "").strip()
+        for item in (data.get("tasks") or [])
+        if isinstance(item, dict)
+    }
+    yaml_plugin_keys = {
+        str(item.get("key") or "").strip()
+        for item in (data.get("plugins") or [])
+        if isinstance(item, dict)
+    }
     task_count = 0
     for item in data.get("tasks") or []:
         if not isinstance(item, dict):
@@ -201,10 +211,12 @@ async def import_data(db: AsyncSession, data: dict[str, Any], replace: bool = Fa
         key = str(item.get("key") or "").strip()
         if not key:
             continue
-        plugin = await db.scalar(select(Plugin).where(Plugin.key == key))
+        plugin = plugin_map.get(key)
         config = item.get("config") if isinstance(item.get("config"), dict) else {}
         if plugin is None:
-            db.add(Plugin(key=key, enabled=bool(item.get("enabled", False)), config_json=config))
+            plugin = Plugin(key=key, enabled=bool(item.get("enabled", False)), config_json=config)
+            db.add(plugin)
+            plugin_map[key] = plugin
         else:
             plugin.enabled = bool(item.get("enabled", False))
             plugin.config_json = config
@@ -221,6 +233,17 @@ async def import_data(db: AsyncSession, data: dict[str, Any], replace: bool = Fa
         else:
             row.value = encoded
         settings_count += 1
+
+    if replace:
+        for name, task in list(tasks.items()):
+            if name not in yaml_task_names:
+                await db.delete(task)
+        for name, storage in list(storages.items()):
+            if name not in yaml_storage_names:
+                await db.delete(storage)
+        for key, plugin in list(plugin_map.items()):
+            if key not in yaml_plugin_keys:
+                await db.delete(plugin)
 
     await db.commit()
     await snapshot_best_effort(db)

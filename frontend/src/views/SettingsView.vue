@@ -98,6 +98,16 @@ function exportConfig() {
   window.open('/api/config/export', '_blank')
 }
 
+async function reloadConfig() {
+  try {
+    const { data } = await api.post('/config/reload')
+    ElMessage.success(`已重新加载：存储 ${data.storages}，任务 ${data.tasks}，插件 ${data.plugins}`)
+    await Promise.all([load(), loadWebhook(), loadWebhookEvents()])
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  }
+}
+
 async function importConfig() {
   if (!backupText.value.trim()) {
     ElMessage.warning('请先粘贴 YAML 内容')
@@ -380,8 +390,10 @@ onMounted(() => {
         <div class="info-banner">
           导出为 config.yaml（含存储凭据，请妥善保管）；导入会按名称合并，勾选「覆盖」会先清空任务/存储/插件。
         </div>
-        <div class="footer-actions">
+        <div class="footer-actions" style="display: flex; gap: 10px; align-items: center">
           <el-button type="primary" plain @click="exportConfig">下载 config.yaml</el-button>
+          <el-button @click="reloadConfig">重新加载 config.yaml</el-button>
+          <span class="hint">启动时会以 config.yaml 为准；改完文件点这里即可生效</span>
         </div>
         <el-form label-position="top" class="settings-form" style="margin-top: 16px">
           <el-form-item label="导入 YAML">
