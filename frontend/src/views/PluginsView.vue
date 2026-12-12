@@ -122,7 +122,9 @@ onMounted(load)
           <el-switch :model-value="item.enabled" @change="(value) => toggle(item, Boolean(value))" />
         </header>
         <p class="plugin-desc">{{ item.description }}</p>
-        <div class="plugin-summary">{{ pluginSummary(item.key, item.config) }}</div>
+        <div class="plugin-summary" :class="{ off: !item.enabled }">
+          {{ pluginSummary(item.key, item.config, item.enabled) }}
+        </div>
         <footer class="plugin-foot">
           <el-button size="small" plain @click="openSettings(item)">
             <el-icon style="margin-right: 4px"><SetUp /></el-icon>
@@ -230,6 +232,10 @@ onMounted(load)
   color: var(--text-secondary);
   font-size: 12px;
   word-break: break-all;
+}
+
+.plugin-summary.off {
+  color: var(--muted);
 }
 
 .plugin-foot {

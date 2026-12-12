@@ -73,17 +73,32 @@ export function defaultConfig(key: string): Record<string, any> {
   }
 }
 
-export function pluginSummary(key: string, config: Record<string, any>): string {
-  if (!config) return '未配置'
-  if (key === 'content_replace' && config.find) return `${config.find} → ${config.replace || '（空）'}`
-  if (key === 'keyword_filter' && config.keywords) {
-    return `${config.mode === 'include' ? '只保留' : '排除'}：${String(config.keywords).slice(0, 24)}`
+export function pluginSummary(key: string, config: Record<string, any>, enabled = true): string {
+  if (!enabled) return '未启用'
+  config = config || {}
+  if (key === 'content_replace') {
+    return config.find ? `${config.find} → ${config.replace || '（空）'}` : '未配置（启用后需填查找文本）'
   }
-  if (key === 'custom_name' && config.template) return String(config.template)
-  if (key === 'request_delay') return `${config.min ?? 1}~${config.max ?? 3} 秒`
+  if (key === 'keyword_filter') {
+    return config.keywords
+      ? `${config.mode === 'include' ? '只保留' : '排除'}：${String(config.keywords).slice(0, 24)}`
+      : '未配置（启用后需填关键词）'
+  }
+  if (key === 'custom_name') {
+    return config.template || '默认 {name}.strm'
+  }
+  if (key === 'illegal_name') {
+    return `截断 ${config.truncate || 230} 字节`
+  }
+  if (key === 'request_delay') {
+    return `${config.min ?? 1}~${config.max ?? 3} 秒`
+  }
   if (key === 'scan_filter') {
     const parts = [config.media_extensions, config.copy_extensions].filter(Boolean)
-    return parts.length ? parts.join(' / ') : '继承全局'
+    if (config.size_threshold_mb !== undefined && config.size_threshold_mb !== null) {
+      parts.push(`≥${config.size_threshold_mb}MB`)
+    }
+    return parts.length ? parts.join(' / ') : '继承全局扫描设置'
   }
   return '已启用'
 }
