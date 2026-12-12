@@ -265,3 +265,36 @@ def test_invalid_cron_rejected(admin, storage, cron):
         },
     )
     assert response.status_code == 422
+
+
+def test_engine_plugins(admin, tmp_path):
+    source = tmp_path / "plugin-src"
+    source.mkdir()
+    (source / "movie.mp4").write_bytes(b"0" * (3 * 1024 * 1024))
+    (source / "广告.mp4").write_bytes(b"1" * (3 * 1024 * 1024))
+    (source / "poster.jpg").write_bytes(b"poster")
+
+    storage = _create_local_storage(admin, source)
+    admin.put(
+        "/api/plugins/keyword_filter",
+        json={"enabled": True, "config": {"keywords": "广告", "mode": "exclude"}},
+    )
+    admin.put(
+        "/api/plugins/content_replace",
+        json={"enabled": True, "config": {"find": "plugin-src", "replace": "replaced"}},
+    )
+    admin.put(
+        "/api/plugins/custom_name",
+        json={"enabled": True, "config": {"template": "{name}.mp4.strm"}},
+    )
+
+    task = _create_task(admin, storage["id"], "plugin-out", name="plugin-task")
+    assert admin.post(f"/api/tasks/{task['id']}/run").status_code == 202
+    run = _wait_for_run(admin, task["id"])
+    assert run["status"] == "success", run
+
+    out = Path(settings.strm_root) / "plugin-out"
+    assert (out / "movie.mp4.strm").exists()
+    assert not (out / "广告.mp4.strm").exists()
+    assert "replaced" in (out / "movie.mp4.strm").read_text(encoding="utf-8")
+    assert (out / "poster.jpg").exists()

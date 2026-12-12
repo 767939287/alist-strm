@@ -12,6 +12,7 @@ from app.api.deps import get_current_user
 from app.core.db import get_db
 from app.models import Plugin
 from app.schemas import PluginSettingIn
+from app.services.config_snapshot import snapshot_best_effort
 
 router = APIRouter(
     prefix="/api/plugins",
@@ -110,4 +111,5 @@ async def update_plugin(
         row.enabled = payload.enabled
         row.config_json = payload.config
     await db.commit()
+    await snapshot_best_effort(db)
     return {"key": key, "enabled": payload.enabled, "config": payload.config}

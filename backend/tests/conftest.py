@@ -26,6 +26,7 @@ os.environ.update(
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.core.config import settings  # noqa: E402
+from app.services.config_snapshot import SNAPSHOT_PATH  # noqa: E402
 from app.main import app, run_migrations  # noqa: E402
 
 run_migrations()
@@ -34,6 +35,7 @@ _TABLES = ("task_run", "task", "storage", "plugin", "setting", "user")
 
 
 def _reset_db() -> None:
+    SNAPSHOT_PATH.unlink(missing_ok=True)
     connection = sqlite3.connect(settings.db_path)
     try:
         for table in _TABLES:

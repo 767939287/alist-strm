@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user
 from app.core.config import settings
 from app.core.db import get_db
-from app.core.security import hash_password, verify_password
+from app.core.security import hash_password, needs_rehash, verify_password
 from app.models import User
 from app.schemas import AuthStatus, LoginRequest, SetupRequest, UserOut
 
@@ -80,6 +80,10 @@ async def login(
     user = await db.scalar(select(User).where(User.username == payload.username.strip()))
     if user is None or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="用户名或密码错误")
+
+    if needs_rehash(user.password_hash):
+        user.password_hash = hash_password(payload.password)
+        await db.commit()
 
     request.session.clear()
     request.session["uid"] = user.id

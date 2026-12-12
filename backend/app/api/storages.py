@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user
 from app.core.db import get_db
 from app.models import Storage, User
+from app.services.config_snapshot import snapshot_best_effort
 from app.storages import StorageError, build_storage
 from app.schemas import StorageIn, StorageOut
 
@@ -96,6 +97,7 @@ async def create_storage(payload: StorageIn, db: AsyncSession = Depends(get_db))
         await db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="存储名称已存在")
     await db.refresh(storage)
+    await snapshot_best_effort(db)
     return to_out(storage)
 
 
@@ -122,6 +124,7 @@ async def update_storage(
         await db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="存储名称已存在")
     await db.refresh(storage)
+    await snapshot_best_effort(db)
     return to_out(storage)
 
 
@@ -130,6 +133,7 @@ async def delete_storage(storage_id: int, db: AsyncSession = Depends(get_db)) ->
     storage = await _get_storage(db, storage_id)
     await db.delete(storage)
     await db.commit()
+    await snapshot_best_effort(db)
     return {"ok": True}
 
 

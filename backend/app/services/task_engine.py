@@ -20,7 +20,7 @@ from app.api.settings import load_settings
 from app.core.config import settings
 from app.core.db import SessionLocal
 from app.core.signing import canonical_path, get_sign_secret, sign_path
-from app.models import DirCache, Storage, Task, TaskRun
+from app.models import DirCache, Plugin, Storage, Task, TaskRun
 from app.services.run_logger import RunLogger
 from app.storages import Entry, StorageAdapter, StorageError, build_storage
 
@@ -47,6 +47,21 @@ def _safe_segment(name: str) -> str | None:
 
 def _extensions(value: object) -> set[str]:
     return {item.strip().lower().lstrip(".") for item in str(value or "").split(",") if item.strip()}
+
+
+def _sanitise_filename(name: str) -> str:
+    cleaned = "".join("_" if ch in '\\/:*?"<>|' or ord(ch) < 32 else ch for ch in name).strip()
+    cleaned = cleaned.rstrip(". ")
+    if not cleaned:
+        cleaned = "unnamed"
+    encoded = cleaned.encode("utf-8")
+    if len(encoded) > 230:
+        suffix = Path(cleaned).suffix
+        stem = Path(cleaned).stem
+        while len((stem + suffix).encode("utf-8")) > 230 and stem:
+            stem = stem[:-1]
+        cleaned = stem + suffix
+    return cleaned
 
 
 class TaskEngine:
@@ -152,6 +167,7 @@ class TaskEngine:
                     if storage is None:
                         raise StorageError("任务关联的存储已被删除")
                     stored = await load_settings(db)
+                    plugins = await self._load_plugins(db, task)
                     secret = None
                     if stored.get("sign_enabled") and stored.get("base_url"):
                         secret = await get_sign_secret(db)
@@ -169,7 +185,7 @@ class TaskEngine:
 
                 adapter = build_storage(storage)
                 async with adapter:
-                    stats = await self._scan(task, storage, adapter, stored, secret, run_log)
+                    stats = await self._scan(task, storage, adapter, stored, plugins, secret, run_log)
 
                 await self._finish_run(run_id, "success", stats)
                 run_log.info(
@@ -193,6 +209,7 @@ class TaskEngine:
         storage: Storage,
         adapter: StorageAdapter,
         stored: dict,
+        plugins: dict[str, dict],
         secret: str | None,
         run_log: RunLogger,
     ) -> dict:
@@ -200,10 +217,80 @@ class TaskEngine:
         output_root.mkdir(parents=True, exist_ok=True)
         run_log.info(f"输出目录: {output_root}")
 
+        def plugin(key: str) -> dict:
+            item = plugins.get(key) or {}
+            return {"enabled": bool(item.get("enabled")), "config": dict(item.get("config") or {})}
+
         media_exts = _extensions(stored.get("media_extensions"))
         copy_exts = _extensions(stored.get("copy_extensions"))
         threshold = max(0, int(stored.get("size_threshold_mb") or 0)) * 1024 * 1024
         max_copy = max(0, int(stored.get("max_copy_mb") or 0)) * 1024 * 1024
+        delay_min = task.delay_min
+        delay_max = task.delay_max
+
+        scan_filter = plugin("scan_filter")
+        if scan_filter["enabled"]:
+            cfg = scan_filter["config"]
+            if cfg.get("media_extensions"):
+                media_exts = _extensions(cfg["media_extensions"])
+            if cfg.get("copy_extensions"):
+                copy_exts = _extensions(cfg["copy_extensions"])
+            if cfg.get("size_threshold_mb") is not None:
+                threshold = max(0, int(cfg["size_threshold_mb"])) * 1024 * 1024
+
+        delay_plugin = plugin("request_delay")
+        if delay_plugin["enabled"]:
+            cfg = delay_plugin["config"]
+            delay_min = max(0, int(cfg.get("min", delay_min)))
+            delay_max = max(delay_min, int(cfg.get("max", delay_max)))
+
+        keyword_plugin = plugin("keyword_filter")
+        keyword_cfg = keyword_plugin["config"] if keyword_plugin["enabled"] else {}
+        keyword_list = [
+            item.strip()
+            for item in str(keyword_cfg.get("keywords") or "").replace("\n", ",").split(",")
+            if item.strip()
+        ]
+        keyword_regex = bool(keyword_cfg.get("regex"))
+        keyword_mode = str(keyword_cfg.get("mode") or "exclude")
+        compiled = None
+        if keyword_regex and keyword_list:
+            import re
+
+            try:
+                compiled = re.compile("|".join(keyword_list))
+            except re.error:
+                compiled = None
+
+        def keyword_blocked(name: str, is_dir: bool) -> bool:
+            if not keyword_plugin["enabled"] or not keyword_list:
+                return False
+            if compiled is not None:
+                matched = bool(compiled.search(name))
+            else:
+                matched = any(item.lower() in name.lower() for item in keyword_list)
+            if keyword_mode == "include" and not is_dir:
+                return not matched
+            return matched
+
+        illegal_plugin = plugin("illegal_name")["enabled"]
+        iso_plugin = plugin("iso_compat")["enabled"]
+        custom_plugin = plugin("custom_name")
+        custom_template = str(custom_plugin["config"].get("template") or "{name}.strm") if custom_plugin["enabled"] else ""
+        replace_plugin = plugin("content_replace")
+        replace_find = str(replace_plugin["config"].get("find") or "") if replace_plugin["enabled"] else ""
+        replace_with = str(replace_plugin["config"].get("replace") or "") if replace_plugin["enabled"] else ""
+
+        def target_strm_name(name: str, extension: str) -> str:
+            stem = Path(name).stem
+            if iso_plugin and extension == "iso":
+                return f"{stem}.iso.strm"
+            if custom_template:
+                candidate = custom_template.replace("{name}", stem).replace("{ext}", extension)
+                if not candidate.lower().endswith(".strm"):
+                    candidate += ".strm"
+                return candidate
+            return f"{stem}.strm"
         base_url = str(stored.get("base_url") or "").rstrip("/")
         sign_enabled = bool(stored.get("sign_enabled", True))
         if not base_url:
@@ -226,8 +313,8 @@ class TaskEngine:
         new_cache: dict[str, float | None] = {}
 
         async def pause() -> None:
-            if task.delay_max > 0:
-                await asyncio.sleep(random.uniform(task.delay_min, task.delay_max))
+            if delay_max > 0:
+                await asyncio.sleep(random.uniform(delay_min, delay_max))
 
         async def copy_entry(entry: Entry, target: Path) -> None:
             if max_copy and entry.size > max_copy:
@@ -287,6 +374,11 @@ class TaskEngine:
                 if name is None:
                     run_log.warning(f"跳过非法文件名: {entry.name!r}")
                     continue
+                if keyword_blocked(name, entry.is_dir):
+                    run_log.debug(f"关键词过滤: {entry.path}")
+                    continue
+                if illegal_plugin:
+                    name = _sanitise_filename(name)
                 if entry.is_dir:
                     child_local = local_dir / name
                     cached_mtime = cache.get(entry.path)
@@ -309,9 +401,11 @@ class TaskEngine:
                 extension = Path(name).suffix.lower().lstrip(".")
                 if extension in media_exts and entry.size >= threshold:
                     stats["video_files"] += 1
-                    target = local_dir / f"{Path(name).stem}.strm"
+                    target = local_dir / target_strm_name(name, extension)
                     expected.add(target.resolve())
                     content = build_content(entry)
+                    if replace_find:
+                        content = content.replace(replace_find, replace_with)
                     if target.exists():
                         try:
                             existing = target.read_text(encoding="utf-8").strip()
@@ -370,6 +464,23 @@ class TaskEngine:
         if not path.is_absolute():
             path = Path(settings.strm_root) / path
         return path.resolve()
+
+    async def _load_plugins(self, db, task: Task) -> dict[str, dict]:
+        rows = (await db.scalars(select(Plugin))).all()
+        overrides = task.plugin_json if isinstance(task.plugin_json, dict) else {}
+        keys = {row.key for row in rows} | set(overrides)
+        result: dict[str, dict] = {}
+        for row in rows:
+            result[row.key] = {"enabled": bool(row.enabled), "config": dict(row.config_json or {})}
+        for key in keys:
+            item = result.setdefault(key, {"enabled": False, "config": {}})
+            override = overrides.get(key)
+            if isinstance(override, dict):
+                if "enabled" in override:
+                    item["enabled"] = bool(override["enabled"])
+                if isinstance(override.get("config"), dict):
+                    item["config"].update(override["config"])
+        return result
 
     async def _load_dir_cache(self, task_id: int) -> dict[str, float | None]:
         async with SessionLocal() as db:

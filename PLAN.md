@@ -1,6 +1,6 @@
 # alist-strm 重写计划（PLAN）
 
-> 状态：草案 v0.1（待主人确认 MVP 边界）
+> 状态：M0–M5 已实现（2026-12-12），见 DEVELOPMENT.md
 > 原仓库：https://github.com/767939287/alist-strm （AGPL-3.0，保留 LICENSE）
 > 参考产品：SmartStrm v0.5.1（闭源，仅通过 CDP 观察 UI 与官方文档学习，不复制代码）
 

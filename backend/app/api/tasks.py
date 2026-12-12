@@ -8,7 +8,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -19,9 +19,11 @@ from app.core.config import settings
 from app.core.db import get_db
 from app.models import Storage, Task, TaskRun, User
 from app.schemas import TaskIn, TaskOut, normalize_output_dir
+from app.services.config_snapshot import snapshot_best_effort
 from app.services.log_hub import log_hub
 from app.services.scheduler import get_next_run, refresh_jobs, validate_cron
 from app.services.task_engine import TaskBusyError, TaskNotFoundError, task_engine
+from app.services.validator import cleanup_files, replace_domain, validate_task
 
 logger = logging.getLogger(__name__)
 router = APIRouter(
@@ -153,6 +155,7 @@ async def create_task(payload: TaskIn, db: AsyncSession = Depends(get_db)) -> Ta
         await db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="任务名称或输出目录已存在")
     await db.refresh(task)
+    await snapshot_best_effort(db)
     await refresh_jobs()
     return _to_out(task, storage.name)
 
@@ -189,6 +192,7 @@ async def update_task(
         await db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="任务名称或输出目录已存在")
     await db.refresh(task)
+    await snapshot_best_effort(db)
     await refresh_jobs()
     return _to_out(task, storage.name)
 
@@ -199,6 +203,7 @@ async def delete_task(task_id: int, db: AsyncSession = Depends(get_db)) -> dict[
     await task_engine.cancel(task_id)
     await db.delete(task)
     await db.commit()
+    await snapshot_best_effort(db)
     await refresh_jobs()
     return {"ok": True}
 
@@ -264,6 +269,49 @@ def _read_log_tail(path: Path, after: int, limit: int) -> dict[str, Any]:
             lines.append(line.rstrip("\n"))
         position = handle.tell()
     return {"lines": lines, "offset": position, "eof": position >= size}
+
+
+@router.post("/{task_id}/validate")
+async def validate_strm(
+    task_id: int,
+    payload: dict[str, Any] = Body(default={}),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    task = await _get_task(db, task_id)
+    mode = str(payload.get("mode") or "quick").lower()
+    if mode not in {"quick", "slow"}:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="mode 只能是 quick 或 slow")
+    limit = max(1, min(int(payload.get("limit") or 500), 5000))
+    return await validate_task(task, mode=mode, limit=limit)
+
+
+@router.post("/{task_id}/cleanup")
+async def cleanup_strm(
+    task_id: int,
+    payload: dict[str, Any] = Body(default={}),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    task = await _get_task(db, task_id)
+    files = payload.get("files") or []
+    if not isinstance(files, list) or not all(isinstance(item, str) for item in files):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="files 必须是字符串数组")
+    return cleanup_files(task, files)
+
+
+@router.post("/{task_id}/replace-domain")
+async def replace_task_domain(
+    task_id: int,
+    payload: dict[str, Any] = Body(default={}),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    task = await _get_task(db, task_id)
+    old = str(payload.get("old") or "").strip()
+    new = str(payload.get("new") or "").strip()
+    dry_run = bool(payload.get("dry_run", False))
+    try:
+        return await asyncio.to_thread(replace_domain, task, old, new, dry_run)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
 
 
 @router.get("/{task_id}/logs/download")

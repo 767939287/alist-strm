@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { CircleClose, Delete, Document, Edit, Plus, VideoPlay } from '@element-plus/icons-vue'
+import { CircleClose, Delete, Document, Edit, Plus, Tools, VideoPlay } from '@element-plus/icons-vue'
 import { api, errorMessage } from '../api'
 import LogDrawer from '../components/LogDrawer.vue'
+import TaskToolsDialog from '../components/TaskToolsDialog.vue'
 
 interface TaskRow {
   id: number
@@ -42,13 +43,16 @@ const editingId = ref<number | null>(null)
 const logOpen = ref(false)
 const logTaskId = ref<number | null>(null)
 const logTaskName = ref('')
+const toolsOpen = ref(false)
+const toolsTaskId = ref<number | null>(null)
+const toolsTaskName = ref('')
 let pollTimer: number | undefined
 
 const form = reactive({
   name: '',
   local_name: '',
   enabled: true,
-  plugin: {} as Record<string, unknown>,
+  pluginText: '{}',
   storage_id: undefined as number | undefined,
   remote_path: '',
   cron: '',
@@ -91,7 +95,7 @@ function resetForm() {
   form.name = ''
   form.local_name = ''
   form.enabled = true
-  form.plugin = {}
+  form.pluginText = '{}'
   form.storage_id = storages.value[0]?.id
   form.remote_path = '/'
   form.cron = ''
@@ -118,7 +122,7 @@ function openEdit(row: TaskRow) {
   form.name = row.name
   form.local_name = row.local_name || ''
   form.enabled = row.enabled
-  form.plugin = row.plugin || {}
+  form.pluginText = JSON.stringify(row.plugin || {}, null, 2)
   form.storage_id = row.storage_id
   form.remote_path = row.remote_path
   form.cron = row.cron
@@ -137,6 +141,13 @@ async function save() {
   if (!form.remote_path.trim()) return ElMessage.warning('请输入扫描路径')
   if (form.delay_min > form.delay_max) return ElMessage.warning('请求间隔的最小值不能大于最大值')
 
+  let plugin: Record<string, unknown> = {}
+  try {
+    plugin = JSON.parse(form.pluginText || '{}')
+  } catch {
+    return ElMessage.warning('任务插件配置不是合法 JSON')
+  }
+
   const payload = {
     name: form.name.trim(),
     storage_id: form.storage_id,
@@ -150,7 +161,7 @@ async function save() {
     refresh_before_scan: form.refresh_before_scan,
     delay_min: Number(form.delay_min),
     delay_max: Number(form.delay_max),
-    plugin: form.plugin,
+    plugin,
   }
 
   saving.value = true
@@ -214,6 +225,12 @@ function openLog(row: TaskRow) {
   logTaskId.value = row.id
   logTaskName.value = row.name
   logOpen.value = true
+}
+
+function openTools(row: TaskRow) {
+  toolsTaskId.value = row.id
+  toolsTaskName.value = row.name
+  toolsOpen.value = true
 }
 
 function isRunning(row: TaskRow) {
@@ -324,7 +341,7 @@ onBeforeUnmount(() => {
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="240" align="center">
+      <el-table-column label="操作" width="280" align="center">
         <template #default="{ row }">
           <el-button circle plain type="primary" size="small" title="运行" :disabled="isRunning(row)" @click="runTask(row)">
             <el-icon><VideoPlay /></el-icon>
@@ -345,6 +362,9 @@ onBeforeUnmount(() => {
           </el-button>
           <el-button circle plain type="success" size="small" title="日志" @click="openLog(row)">
             <el-icon><Document /></el-icon>
+          </el-button>
+          <el-button circle plain type="info" size="small" title="工具" @click="openTools(row)">
+            <el-icon><Tools /></el-icon>
           </el-button>
           <el-button circle plain type="danger" size="small" title="删除" @click="removeTask(row)">
             <el-icon><Delete /></el-icon>
@@ -445,6 +465,14 @@ onBeforeUnmount(() => {
         </div>
         <div class="hint">仅在列目录、取直链等远程请求之间随机等待，本地写盘不延时</div>
       </el-form-item>
+
+      <el-form-item label="任务插件配置（JSON，可选）">
+        <el-input v-model="form.pluginText" type="textarea" :rows="6" spellcheck="false" />
+        <div class="hint">
+          覆盖全局插件，例如 {"keyword_filter":{"enabled":true,"config":{"keywords":"广告,预告"}}}；
+          留空 {"{}"} 表示全部使用全局配置
+        </div>
+      </el-form-item>
     </el-form>
 
     <template #footer>
@@ -454,6 +482,7 @@ onBeforeUnmount(() => {
   </el-dialog>
 
   <LogDrawer v-model="logOpen" :task-id="logTaskId" :task-name="logTaskName" />
+  <TaskToolsDialog v-model="toolsOpen" :task-id="toolsTaskId" :task-name="toolsTaskName" />
 </template>
 
 <style scoped>

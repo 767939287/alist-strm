@@ -13,6 +13,7 @@ from app.api.deps import get_current_user
 from app.core.config import settings as app_settings
 from app.core.db import get_db
 from app.models import Setting
+from app.services.config_snapshot import snapshot_best_effort
 
 router = APIRouter(
     prefix="/api/settings",
@@ -85,6 +86,7 @@ async def update_settings(payload: dict[str, Any], db: AsyncSession = Depends(ge
         else:
             row.value = encoded
     await db.commit()
+    await snapshot_best_effort(db)
 
     stored = await load_settings(db)
     merged = dict(DEFAULTS)

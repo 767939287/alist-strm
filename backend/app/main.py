@@ -12,6 +12,7 @@ import logging
 import os
 from collections.abc import AsyncIterator
 
+import yaml
 from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI, Request
@@ -20,11 +21,12 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.api import auth, health, plugins, resolver, settings as settings_api, storages, tasks
+from app.api import auth, config as config_api, health, plugins, resolver, settings as settings_api, storages, tasks, webhook
 from app.core.config import BACKEND_DIR, settings
 from app.core.db import SessionLocal, engine
 from app.core.logging import setup_logging
-from app.models import User
+from app.models import Storage, Task, User
+from app.services.config_snapshot import SNAPSHOT_PATH, import_data
 from app.core.security import hash_password
 from app.services.scheduler import refresh_jobs, scheduler
 from app.services.task_engine import task_engine
@@ -75,6 +77,17 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         total = await db.scalar(select(func.count(User.id)))
     if not total:
         logger.warning("首次初始化令牌: %s", settings.resolve_setup_token())
+
+    async with SessionLocal() as db:
+        storage_count = await db.scalar(select(func.count(Storage.id)))
+        task_count = await db.scalar(select(func.count(Task.id)))
+        if not storage_count and not task_count and SNAPSHOT_PATH.exists():
+            try:
+                data = yaml.safe_load(SNAPSHOT_PATH.read_text(encoding="utf-8"))
+                result = await import_data(db, data, replace=False)
+                logger.info("已从 config.yaml 导入: %s", result)
+            except Exception:  # noqa: BLE001
+                logger.exception("导入 config.yaml 失败，忽略并继续启动")
 
     await task_engine.recover_stale_runs()
     if settings.enable_scheduler and not scheduler.running:
@@ -127,6 +140,8 @@ def create_app() -> FastAPI:
     app.include_router(plugins.router)
     app.include_router(settings_api.router)
     app.include_router(resolver.router)
+    app.include_router(webhook.router)
+    app.include_router(config_api.router)
 
     if settings.frontend_dist.is_dir():
         app.mount("/", StaticFiles(directory=str(settings.frontend_dist), html=True), name="frontend")

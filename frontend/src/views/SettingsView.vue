@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Promotion } from '@element-plus/icons-vue'
 import { api, errorMessage } from '../api'
 import { useAuthStore } from '../stores/auth'
@@ -9,6 +9,10 @@ const auth = useAuthStore()
 const activeTab = ref('strm')
 const loading = ref(false)
 const saving = ref(false)
+const webhookPath = ref('')
+const webhookUrl = computed(() =>
+  webhookPath.value ? `${window.location.origin}${webhookPath.value}` : '',
+)
 
 const form = reactive({
   media_extensions: '',
@@ -41,6 +45,40 @@ async function load() {
   }
 }
 
+async function loadWebhook() {
+  try {
+    const { data } = await api.get('/webhook/info')
+    webhookPath.value = data.path
+  } catch {
+    /* not logged in yet or endpoint unavailable */
+  }
+}
+
+async function copyWebhook() {
+  if (!webhookUrl.value) return
+  try {
+    await navigator.clipboard.writeText(webhookUrl.value)
+    ElMessage.success('Webhook 地址已复制')
+  } catch {
+    ElMessage.error('复制失败，请手动选择')
+  }
+}
+
+async function resetWebhook() {
+  try {
+    await ElMessageBox.confirm(
+      '重置后所有已配置的 Webhook 都会失效，需要重新填写。确认重置？',
+      '重置 Webhook',
+      { type: 'warning', confirmButtonText: '重置', cancelButtonText: '取消' },
+    )
+    const { data } = await api.post('/webhook/reset')
+    webhookPath.value = data.path
+    ElMessage.success('Webhook token 已重置')
+  } catch (error) {
+    if (error !== 'cancel' && error !== 'close') ElMessage.error(errorMessage(error))
+  }
+}
+
 async function save() {
   if (form.size_threshold_mb < 0) return ElMessage.warning('大小阈值必须是非负整数')
   saving.value = true
@@ -64,7 +102,10 @@ async function save() {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  load()
+  loadWebhook()
+})
 </script>
 
 <template>
@@ -161,9 +202,28 @@ onMounted(load)
 
       <el-tab-pane label="Webhook" name="webhook">
         <div class="info-banner">
-          Webhook 地址与联动（QAS / CloudSaver / Emby 删除同步）将在 M4 提供。
+          把下面的地址填给 QAS / CloudSaver / Emby 通知；地址内含 token，请勿泄露。
         </div>
-        <p class="hint">届时会生成带 token 的唯一地址，并在应用内显示支持的联动方式。</p>
+
+        <el-form label-position="top" class="settings-form">
+          <el-form-item label="Webhook 地址">
+            <el-input :model-value="webhookUrl" readonly placeholder="登录后显示">
+              <template #append>
+                <el-button @click="copyWebhook">复制</el-button>
+              </template>
+            </el-input>
+          </el-form-item>
+        </el-form>
+
+        <div class="footer-actions">
+          <el-button type="warning" plain @click="resetWebhook">重置 token</el-button>
+        </div>
+
+        <div class="hint" style="margin-top: 16px; line-height: 1.9">
+          触发任务：<code>{"task": "tv"}</code> 或 QAS/CloudSaver 的 <code>{"strmtask": "tv,movie"}</code>。<br />
+          Emby 删除同步：通知事件勾选「媒体库 - 媒体删除」；本应用只删除自己输出目录内的 .strm，
+          不会删除网盘远端文件。
+        </div>
       </el-tab-pane>
 
       <el-tab-pane label="关于" name="about">
