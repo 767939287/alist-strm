@@ -345,3 +345,49 @@ def test_sync_keep_nfo_controls_sidecars(admin, tmp_path):
     out2 = Path(settings.strm_root) / "keep-on"
     assert not (out2 / "ep.strm").exists()
     assert (out2 / "ep.nfo").exists()
+
+
+def test_iso_and_illegal_name_plugins(admin, tmp_path):
+    source = tmp_path / "plugin2-src"
+    source.mkdir()
+    (source / "movie.iso").write_bytes(b"0" * (3 * 1024 * 1024))
+    (source / "bad:name?.mp4").write_bytes(b"0" * (3 * 1024 * 1024))
+
+    admin.put("/api/plugins/iso_compat", json={"enabled": True, "config": {}})
+    admin.put(
+        "/api/plugins/illegal_name",
+        json={"enabled": True, "config": {"truncate": 60}},
+    )
+    storage = _create_local_storage(admin, source)
+    task = _create_task(admin, storage["id"], "plugin2-out", name="plugin2-task")
+    assert admin.post(f"/api/tasks/{task['id']}/run").status_code == 202
+    run = _wait_for_run(admin, task["id"])
+    assert run["status"] == "success", run
+
+    out = Path(settings.strm_root) / "plugin2-out"
+    assert (out / "movie.iso.strm").exists()
+    assert (out / "bad_name_.strm").exists()
+
+
+def test_scan_filter_plugin_overrides_formats(admin, tmp_path):
+    source = tmp_path / "plugin3-src"
+    source.mkdir()
+    (source / "a.mp4").write_bytes(b"0" * (3 * 1024 * 1024))
+    (source / "b.mkv").write_bytes(b"0" * (3 * 1024 * 1024))
+
+    admin.put(
+        "/api/plugins/scan_filter",
+        json={
+            "enabled": True,
+            "config": {"media_extensions": "mp4", "copy_extensions": "nfo", "size_threshold_mb": 0},
+        },
+    )
+    storage = _create_local_storage(admin, source)
+    task = _create_task(admin, storage["id"], "plugin3-out", name="plugin3-task")
+    assert admin.post(f"/api/tasks/{task['id']}/run").status_code == 202
+    run = _wait_for_run(admin, task["id"])
+    assert run["status"] == "success", run
+
+    out = Path(settings.strm_root) / "plugin3-out"
+    assert (out / "a.strm").exists()
+    assert not (out / "b.strm").exists()

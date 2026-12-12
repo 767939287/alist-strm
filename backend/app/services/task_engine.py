@@ -50,16 +50,16 @@ def _extensions(value: object) -> set[str]:
     return {item.strip().lower().lstrip(".") for item in str(value or "").split(",") if item.strip()}
 
 
-def _sanitise_filename(name: str) -> str:
+def _sanitise_filename(name: str, max_bytes: int = 230) -> str:
     cleaned = "".join("_" if ch in '\\/:*?"<>|' or ord(ch) < 32 else ch for ch in name).strip()
     cleaned = cleaned.rstrip(". ")
     if not cleaned:
         cleaned = "unnamed"
     encoded = cleaned.encode("utf-8")
-    if len(encoded) > 230:
+    if len(encoded) > max_bytes:
         suffix = Path(cleaned).suffix
         stem = Path(cleaned).stem
-        while len((stem + suffix).encode("utf-8")) > 230 and stem:
+        while len((stem + suffix).encode("utf-8")) > max_bytes and stem:
             stem = stem[:-1]
         cleaned = stem + suffix
     return cleaned
@@ -301,7 +301,10 @@ class TaskEngine:
             return matched
 
         illegal_plugin = plugin("illegal_name")["enabled"]
+        illegal_truncate = max(32, int(plugin("illegal_name")["config"].get("truncate") or 230))
         iso_plugin = plugin("iso_compat")["enabled"]
+        if iso_plugin:
+            media_exts.add("iso")
         custom_plugin = plugin("custom_name")
         custom_template = str(custom_plugin["config"].get("template") or "{name}.strm") if custom_plugin["enabled"] else ""
         replace_plugin = plugin("content_replace")
@@ -407,7 +410,7 @@ class TaskEngine:
                     run_log.debug(f"关键词过滤: {entry.path}")
                     continue
                 if illegal_plugin:
-                    name = _sanitise_filename(name)
+                    name = _sanitise_filename(name, illegal_truncate)
                 if ignored(name):
                     run_log.debug(f"忽略目录/文件: {entry.path}")
                     continue
