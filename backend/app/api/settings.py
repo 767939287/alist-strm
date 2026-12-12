@@ -78,7 +78,9 @@ async def update_settings(payload: dict[str, Any], db: AsyncSession = Depends(ge
             detail=f"不支持的设置项: {', '.join(unknown)}",
         )
     if "strm_root" in payload:
-        raise HTTPException(status_code=400, detail="生成根目录由部署环境决定，暂不可在线修改")
+        requested = str(payload.pop("strm_root"))
+        if requested != str(DEFAULTS["strm_root"]):
+            raise HTTPException(status_code=400, detail="生成根目录由部署环境决定，暂不可在线修改")
 
     for key, value in payload.items():
         if key in {"media_extensions", "copy_extensions"} and not isinstance(value, str):

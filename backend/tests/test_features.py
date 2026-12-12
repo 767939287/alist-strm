@@ -161,3 +161,16 @@ def test_batch_rename_and_update_check(admin, tmp_path):
     update = admin.get("/api/system/update-check")
     assert update.status_code == 200
     assert update.json()["configured"] is False
+
+
+def test_settings_accept_unchanged_strm_root(admin):
+    current = admin.get("/api/settings").json()["strm_root"]
+    response = admin.put(
+        "/api/settings",
+        json={"strm_root": current, "size_threshold_mb": 4},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["size_threshold_mb"] == 4
+
+    rejected = admin.put("/api/settings", json={"strm_root": "/etc/strm"})
+    assert rejected.status_code == 400

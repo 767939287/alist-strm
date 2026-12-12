@@ -1,12 +1,12 @@
 {
     "stable": {
-        "version": "0.2.3",
+        "version": "0.2.4",
         "release_date": "2026-12-12",
         "download_url": "https://github.com/767939287/alist-strm/releases/latest",
-        "changelog": "v0.2.3：新增「保留远端修改时间」，STRM 与复制文件默认使用 OpenList/WebDAV 的时间戳。"
+        "changelog": "v0.2.4：修复设置页保存时报「生成根目录由部署环境决定」，现在只读项不再提交。"
     },
     "beta": {
-        "version": "0.2.3",
+        "version": "0.2.4",
         "release_date": "2026-12-12",
         "download_url": "https://github.com/767939287/alist-strm/releases/latest",
         "changelog": "同 stable。"

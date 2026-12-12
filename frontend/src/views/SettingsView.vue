@@ -216,7 +216,6 @@ async function save() {
       base_url: form.base_url.trim(),
       url_encode: form.url_encode,
       sign_enabled: form.sign_enabled,
-      strm_root: form.strm_root,
       refresh_before_scan_default: form.refresh_before_scan_default,
     })
     ElMessage.success('设置已保存')
