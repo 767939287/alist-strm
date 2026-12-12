@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import platform
 import sys
+
+import httpx
 from datetime import datetime
 from pathlib import Path
 
@@ -118,4 +120,42 @@ async def system_info(db: AsyncSession = Depends(get_db)) -> dict:
         "scheduler_jobs": len(scheduler.get_jobs()) if scheduler.running else 0,
         "timezone": settings.tz,
         "max_concurrent_runs": settings.max_concurrent_runs,
+    }
+
+
+def _version_tuple(value: str) -> tuple[int, ...]:
+    parts: list[int] = []
+    for chunk in str(value).strip().lstrip("v").split("."):
+        digits = "".join(ch for ch in chunk if ch.isdigit())
+        if digits:
+            parts.append(int(digits))
+        else:
+            break
+    return tuple(parts)
+
+
+@router.get("/update-check")
+async def update_check() -> dict:
+    if not settings.update_url:
+        return {"configured": False, "message": "未配置 AS_UPDATE_URL，跳过更新检查"}
+    try:
+        async with httpx.AsyncClient(timeout=10, follow_redirects=True) as client:
+            response = await client.get(settings.update_url)
+            response.raise_for_status()
+            data = response.json()
+    except Exception as exc:  # noqa: BLE001
+        return {"configured": True, "error": f"检查更新失败: {exc}"}
+
+    info = data.get("stable") if isinstance(data.get("stable"), dict) else data
+    latest = str(info.get("version") or "")
+    if not latest:
+        return {"configured": True, "error": "更新源缺少 version 字段"}
+    has_update = _version_tuple(latest) > _version_tuple(settings.version)
+    return {
+        "configured": True,
+        "current": settings.version,
+        "latest": latest,
+        "has_update": has_update,
+        "url": info.get("download_url") or "",
+        "changelog": info.get("changelog") or "",
     }

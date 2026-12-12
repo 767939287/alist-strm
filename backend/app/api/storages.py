@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, status
@@ -283,3 +284,68 @@ async def link(
     except StorageError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"url": url}
+
+
+@router.post("/{storage_id}/batch-rename")
+async def batch_rename(
+    storage_id: int,
+    payload: dict[str, Any] = Body(default={}),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    storage = await _get_storage(db, storage_id)
+    paths = payload.get("paths") or []
+    if not isinstance(paths, list) or not paths or len(paths) > 500:
+        raise HTTPException(status_code=422, detail="paths 必须是 1~500 个路径")
+    mode = str(payload.get("mode") or "regex")
+    renamed: list[dict[str, str]] = []
+    errors: list[str] = []
+
+    pattern = str(payload.get("pattern") or "")
+    replacement = str(payload.get("replacement") or "")
+    template = str(payload.get("template") or "{name}.{ext}")
+    prefix = str(payload.get("prefix") or "")
+    suffix = str(payload.get("suffix") or "")
+    start = int(payload.get("start") or 1)
+    padding = max(1, int(payload.get("padding") or 2))
+
+    if mode in {"regex", "sequence", "template"} and mode == "regex" and pattern:
+        try:
+            re.compile(pattern)
+        except re.error as exc:
+            raise HTTPException(status_code=422, detail=f"正则表达式无效: {exc}") from exc
+
+    try:
+        adapter = build_storage(storage)
+        async with adapter:
+            for index, raw_path in enumerate(paths):
+                path = str(raw_path)
+                name = path.rstrip("/").rsplit("/", 1)[-1]
+                stem, dot, extension = name.rpartition(".")
+                if not dot:
+                    stem, extension = name, ""
+                if mode == "regex":
+                    if not pattern:
+                        errors.append(f"{name}: 缺少 pattern")
+                        continue
+                    new_name = re.sub(pattern, replacement, name)
+                elif mode == "sequence":
+                    new_name = f"{prefix}{str(start + index).zfill(padding)}{suffix}"
+                elif mode == "template":
+                    new_name = template.replace("{name}", stem).replace("{ext}", extension)
+                else:
+                    errors.append(f"{name}: 未知模式 {mode}")
+                    continue
+                if new_name == name:
+                    continue
+                if not new_name or "/" in new_name:
+                    errors.append(f"{name}: 新名称非法")
+                    continue
+                try:
+                    await adapter.rename(path, new_name)
+                    renamed.append({"from": path, "to": new_name})
+                except StorageError as exc:
+                    errors.append(f"{name}: {exc}")
+    except StorageError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return {"renamed": renamed, "errors": errors}

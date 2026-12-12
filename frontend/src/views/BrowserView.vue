@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowUp, Delete, Document, Download, Edit, Folder, FolderAdd, FolderOpened, Link, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { api, errorMessage } from '../api'
@@ -26,10 +26,22 @@ const entries = ref<Entry[]>([])
 const loading = ref(false)
 const keyword = ref('')
 const selected = ref<Entry | null>(null)
+const selectedMany = ref<Entry[]>([])
+const batchOpen = ref(false)
+const renameMode = ref('regex')
+const pattern = ref('')
+const replacement = ref('')
+const template = ref('{name}.{ext}')
+const prefix = ref('S01E')
+const suffix = ref('')
+const start = ref(1)
+const padding = ref(2)
+const renaming = ref(false)
 const page = ref(1)
 const pageSize = ref(50)
 const total = ref(0)
 const router = useRouter()
+const route = useRoute()
 
 const filtered = computed(() => {
   const key = keyword.value.trim().toLowerCase()
@@ -86,7 +98,39 @@ function enter(entry: Entry) {
 }
 
 function onSelectionChange(rows: Entry[]) {
+  selectedMany.value = rows
   selected.value = rows[0] || null
+}
+
+async function batchRename() {
+  if (!selectedMany.value.length) return ElMessage.warning('请先勾选要重命名的条目')
+  renaming.value = true
+  try {
+    const payload: Record<string, any> = {
+      paths: selectedMany.value.map((entry) => entry.path),
+      mode: renameMode.value,
+    }
+    if (renameMode.value === 'regex') {
+      payload.pattern = pattern.value
+      payload.replacement = replacement.value
+    } else if (renameMode.value === 'template') {
+      payload.template = template.value
+    } else {
+      payload.prefix = prefix.value
+      payload.suffix = suffix.value
+      payload.start = Number(start.value)
+      payload.padding = Number(padding.value)
+    }
+    const { data } = await api.post(`/storages/${storageId.value}/batch-rename`, payload)
+    ElMessage.success(`已重命名 ${data.renamed.length} 项`)
+    if (data.errors?.length) ElMessage.warning(data.errors.slice(0, 5).join('；'))
+    batchOpen.value = false
+    await browse(path.value)
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    renaming.value = false
+  }
 }
 
 function joinPath(parent: string, name: string) {
@@ -177,6 +221,10 @@ async function copyLink() {
   }
 }
 
+async function previewSelected() {
+  await downloadSelected()
+}
+
 async function downloadSelected() {
   if (!selected.value) return ElMessage.warning('请先选择一个文件')
   try {
@@ -230,7 +278,9 @@ watch(storageId, () => {
 })
 
 onMounted(async () => {
+  const query = Number(route.query.storage)
   await loadStorages()
+  if (query) storageId.value = query
   if (storageId.value) browse('/')
 })
 </script>
@@ -252,6 +302,9 @@ onMounted(async () => {
           <el-icon style="margin-right: 6px"><FolderAdd /></el-icon>
           新建目录
         </el-button>
+        <el-button :disabled="!selectedMany.length" @click="batchOpen = true">
+          批量命名
+        </el-button>
         <el-button :disabled="!selected" @click="renameSelected">
           <el-icon style="margin-right: 6px"><Edit /></el-icon>
           重命名
@@ -264,6 +317,9 @@ onMounted(async () => {
         <el-button :disabled="!selected" @click="copyLink">
           <el-icon style="margin-right: 6px"><Link /></el-icon>
           复制直链
+        </el-button>
+        <el-button :disabled="!selected" @click="previewSelected">
+          预览
         </el-button>
         <el-button :disabled="!selected" @click="downloadSelected">
           <el-icon style="margin-right: 6px"><Download /></el-icon>
@@ -337,6 +393,53 @@ onMounted(async () => {
       </template>
     </el-table>
 
+    <el-dialog v-model="batchOpen" title="批量命名" width="560px">
+      <el-form label-position="top">
+        <el-form-item label="模式">
+          <el-radio-group v-model="renameMode">
+            <el-radio-button value="regex">正则替换</el-radio-button>
+            <el-radio-button value="template">模板</el-radio-button>
+            <el-radio-button value="sequence">顺序编号</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+
+        <template v-if="renameMode === 'regex'">
+          <el-form-item label="匹配正则">
+            <el-input v-model="pattern" placeholder="例如 EP(\d+)" />
+          </el-form-item>
+          <el-form-item label="替换为">
+            <el-input v-model="replacement" placeholder="例如 E$1" />
+          </el-form-item>
+        </template>
+
+        <template v-else-if="renameMode === 'template'">
+          <el-form-item label="命名模板">
+            <el-input v-model="template" placeholder="{name}.{ext}" />
+            <div class="hint">支持 {name}（去扩展名）与 {ext}（扩展名，不含点）</div>
+          </el-form-item>
+        </template>
+
+        <template v-else>
+          <el-form-item label="前缀">
+            <el-input v-model="prefix" placeholder="S01E" />
+          </el-form-item>
+          <el-form-item label="后缀">
+            <el-input v-model="suffix" placeholder="例如 .mp4（可留空）" />
+          </el-form-item>
+          <el-form-item label="起始编号 / 补位">
+            <div class="inline-row">
+              <el-input-number v-model="start" :min="0" controls-position="right" />
+              <el-input-number v-model="padding" :min="1" :max="6" controls-position="right" />
+            </div>
+          </el-form-item>
+        </template>
+      </el-form>
+      <template #footer>
+        <el-button @click="batchOpen = false">取消</el-button>
+        <el-button type="primary" :loading="renaming" @click="batchRename">执行</el-button>
+      </template>
+    </el-dialog>
+
     <div class="pager">
       <el-pagination
         v-model:current-page="page"
@@ -400,6 +503,11 @@ onMounted(async () => {
 
 .name-cell.clickable:hover span {
   color: var(--el-color-primary);
+}
+
+.inline-row {
+  display: flex;
+  gap: 10px;
 }
 
 .pager {

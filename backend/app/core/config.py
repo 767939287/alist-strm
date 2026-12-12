@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     max_concurrent_runs: int = 2
     tz: str = "Asia/Shanghai"
     enable_scheduler: bool = True
+    update_url: str = ""
 
     # Optional bootstrap admin, mainly for containers.  When set, the setup
     # screen is skipped and the account is created on first start.

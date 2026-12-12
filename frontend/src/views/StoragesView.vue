@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Coin, Delete, Edit, Link, Plus } from '@element-plus/icons-vue'
+import { Coin, Delete, Edit, FolderOpened, Link, Plus } from '@element-plus/icons-vue'
 import { api, errorMessage } from '../api'
 
 interface StorageRow {
@@ -14,6 +15,7 @@ interface StorageRow {
 
 const storages = ref<StorageRow[]>([])
 const loading = ref(false)
+const router = useRouter()
 const saving = ref(false)
 const dialogVisible = ref(false)
 const editingId = ref<number | null>(null)
@@ -234,13 +236,16 @@ onMounted(load)
           <el-switch :model-value="row.enabled" @change="(value) => setEnabled(row, Boolean(value))" />
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="160" align="center">
+      <el-table-column label="操作" width="200" align="center">
         <template #default="{ row }">
           <el-button circle plain size="small" title="编辑" @click="openEdit(row)">
             <el-icon><Edit /></el-icon>
           </el-button>
           <el-button circle plain type="primary" size="small" title="测试连接" @click="testStorage(row)">
             <el-icon><Link /></el-icon>
+          </el-button>
+          <el-button circle plain type="success" size="small" title="浏览" @click="router.push({ path: '/browser', query: { storage: String(row.id) } })">
+            <el-icon><FolderOpened /></el-icon>
           </el-button>
           <el-button circle plain type="danger" size="small" title="删除" @click="removeStorage(row)">
             <el-icon><Delete /></el-icon>

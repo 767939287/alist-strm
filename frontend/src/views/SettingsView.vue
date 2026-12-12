@@ -20,6 +20,7 @@ const importing = ref(false)
 const rotating = ref(false)
 const pwdForm = reactive({ current: '', next: '', confirm: '' })
 const pwdSaving = ref(false)
+const checkingUpdate = ref(false)
 const webhookUrl = computed(() =>
   webhookPath.value ? `${window.location.origin}${webhookPath.value}` : '',
 )
@@ -134,6 +135,30 @@ async function rotateSign() {
     ElMessage.error(errorMessage(error))
   } finally {
     rotating.value = false
+  }
+}
+
+async function checkUpdate() {
+  checkingUpdate.value = true
+  try {
+    const { data } = await api.get('/system/update-check')
+    if (data.error) {
+      ElMessage.error(data.error)
+    } else if (!data.configured) {
+      ElMessage.info(data.message || '未配置更新源')
+    } else if (data.has_update) {
+      await ElMessageBox.alert(
+        `当前 ${data.current}，最新 ${data.latest}\n${data.changelog || ''}`,
+        '发现新版本',
+        { confirmButtonText: '知道了' },
+      )
+    } else {
+      ElMessage.success(`已是最新版本（${data.current}）`)
+    }
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    checkingUpdate.value = false
   }
 }
 
@@ -401,7 +426,8 @@ onMounted(() => {
           </el-form-item>
         </el-form>
 
-        <div class="footer-actions">
+        <div class="footer-actions" style="display: flex; gap: 12px; align-items: center">
+          <el-button :loading="checkingUpdate" @click="checkUpdate">检查更新</el-button>
           <a href="https://github.com/767939287/alist-strm" target="_blank" rel="noreferrer">GitHub 仓库</a>
         </div>
       </el-tab-pane>

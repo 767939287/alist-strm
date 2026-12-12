@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox, ElNotification } from 'element-plus'
 import { CircleClose, Delete, Document, Edit, MoreFilled, Plus, VideoPlay } from '@element-plus/icons-vue'
 import { api, errorMessage } from '../api'
 import LogDrawer from '../components/LogDrawer.vue'
@@ -58,6 +58,7 @@ const runsTaskName = ref('')
 const logRunId = ref<number | null>(null)
 const keyword = ref('')
 const selectedRows = ref<TaskRow[]>([])
+const previousStatus = new Map<number, string>()
 let pollTimer: number | undefined
 const route = useRoute()
 
@@ -107,7 +108,26 @@ async function load() {
       api.get('/storages'),
       api.get('/settings'),
     ])
-    tasks.value = taskResponse.data
+    const incoming: TaskRow[] = taskResponse.data
+    for (const row of incoming) {
+      const previous = previousStatus.get(row.id)
+      if (
+        previous &&
+        (previous === 'running' || previous === 'pending') &&
+        row.last_run_status &&
+        row.last_run_status !== 'running' &&
+        row.last_run_status !== 'pending'
+      ) {
+        ElNotification({
+          title: `任务「${row.name}」${statusText(row.last_run_status)}`,
+          message: row.last_run_status === 'success' ? '生成完成' : '请到日志查看原因',
+          type: row.last_run_status === 'success' ? 'success' : 'error',
+          duration: 5000,
+        })
+      }
+      previousStatus.set(row.id, row.last_run_status || '')
+    }
+    tasks.value = incoming
     storages.value = storageResponse.data
     if (settingsResponse.data?.strm_root) strmRoot.value = settingsResponse.data.strm_root
   } catch (error) {

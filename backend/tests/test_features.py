@@ -121,3 +121,43 @@ def test_webhook_events_recorded(admin, tmp_path):
     assert events.status_code == 200
     assert events.json()
     assert "hook-task2" in events.json()[0]["payload"]
+
+
+def test_batch_rename_and_update_check(admin, tmp_path):
+    root = tmp_path / "rename"
+    root.mkdir()
+    (root / "EP01.mp4").write_text("a", encoding="utf-8")
+    (root / "EP02.mp4").write_text("b", encoding="utf-8")
+    storage = _storage(admin, root, "rename")
+    base = f"/api/storages/{storage['id']}"
+
+    renamed = admin.post(
+        f"{base}/batch-rename",
+        json={
+            "paths": ["/EP01.mp4", "/EP02.mp4"],
+            "mode": "regex",
+            "pattern": r"EP(\d+)",
+            "replacement": r"E\1",
+        },
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert len(renamed.json()["renamed"]) == 2
+    assert (root / "E01.mp4").exists() and (root / "E02.mp4").exists()
+
+    sequenced = admin.post(
+        f"{base}/batch-rename",
+        json={
+            "paths": ["/E01.mp4", "/E02.mp4"],
+            "mode": "sequence",
+            "prefix": "S01E",
+            "start": 1,
+            "padding": 2,
+            "suffix": ".mkv",
+        },
+    )
+    assert sequenced.status_code == 200, sequenced.text
+    assert (root / "S01E01.mkv").exists()
+
+    update = admin.get("/api/system/update-check")
+    assert update.status_code == 200
+    assert update.json()["configured"] is False
