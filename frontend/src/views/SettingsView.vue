@@ -30,6 +30,7 @@ const form = reactive({
   size_threshold_mb: 2,
   copy_extensions: '',
   max_copy_mb: 0,
+  preserve_mtime: true,
   base_url: '',
   url_encode: true,
   sign_enabled: true,
@@ -211,6 +212,7 @@ async function save() {
       size_threshold_mb: Number(form.size_threshold_mb),
       copy_extensions: form.copy_extensions,
       max_copy_mb: Number(form.max_copy_mb),
+      preserve_mtime: form.preserve_mtime,
       base_url: form.base_url.trim(),
       url_encode: form.url_encode,
       sign_enabled: form.sign_enabled,
@@ -247,6 +249,16 @@ onMounted(() => {
           <el-form-item label="媒体文件后缀">
             <el-input v-model="form.media_extensions" placeholder="mp4,mkv,avi,mov" />
             <div class="hint">多个后缀用逗号分隔，这些文件将生成 STRM</div>
+          </el-form-item>
+
+          <el-form-item>
+            <div class="switch-row">
+              <el-switch v-model="form.preserve_mtime" />
+              <div>
+                <div>保留远端修改时间</div>
+                <div class="hint">生成的 .strm 与复制文件使用 OpenList/WebDAV 返回的 modified 作为本地 mtime，便于媒体库显示网盘时间</div>
+              </div>
+            </div>
           </el-form-item>
 
           <el-form-item label="媒体文件大小阈值">

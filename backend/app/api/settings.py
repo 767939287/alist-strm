@@ -32,6 +32,7 @@ DEFAULTS: dict[str, Any] = {
     "strm_root": str(app_settings.strm_root),
     "refresh_before_scan_default": False,
     "max_copy_mb": 0,
+    "preserve_mtime": True,
 }
 
 

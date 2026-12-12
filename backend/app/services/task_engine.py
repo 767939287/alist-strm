@@ -240,6 +240,7 @@ class TaskEngine:
         copy_exts = _extensions(stored.get("copy_extensions"))
         threshold = max(0, int(stored.get("size_threshold_mb") or 0)) * 1024 * 1024
         max_copy = max(0, int(stored.get("max_copy_mb") or 0)) * 1024 * 1024
+        preserve_mtime = bool(stored.get("preserve_mtime", True))
         full_overwrite = bool(options.get("full_overwrite"))
         clear_output = bool(options.get("clear_output"))
         ignore_patterns = [
@@ -348,12 +349,21 @@ class TaskEngine:
             if delay_max > 0:
                 await asyncio.sleep(random.uniform(delay_min, delay_max))
 
+        def apply_mtime(path: Path, modified: float | None) -> None:
+            if not preserve_mtime or not modified:
+                return
+            try:
+                os.utime(path, (modified, modified))
+            except OSError as exc:
+                run_log.debug(f"设置修改时间失败 {path}: {exc}")
+
         async def copy_entry(entry: Entry, target: Path) -> None:
             if max_copy and entry.size > max_copy:
                 run_log.warning(f"跳过复制（超过上限 {max_copy // 1024 // 1024}MB）: {entry.path}")
                 stats["copy_skipped"] += 1
                 return
             if target.exists() and entry.size and target.stat().st_size == entry.size:
+                apply_mtime(target, entry.modified)
                 stats["copy_skipped"] += 1
                 return
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -369,6 +379,7 @@ class TaskEngine:
                 if entry.size and downloaded != entry.size:
                     raise StorageError(f"大小不一致（远端 {entry.size}，实际 {downloaded}）")
                 os.replace(tmp, target)
+                apply_mtime(target, entry.modified)
                 stats["copied"] += 1
                 run_log.info(f"复制: {entry.path} -> {target}")
             except Exception as exc:
@@ -447,9 +458,11 @@ class TaskEngine:
                         except OSError:
                             existing = ""
                         if existing == content:
+                            apply_mtime(target, entry.modified)
                             stats["strm_unchanged"] += 1
                             continue
                     target.write_text(content, encoding="utf-8")
+                    apply_mtime(target, entry.modified)
                     stats["strm_created"] += 1
                     run_log.info(f"生成: {target}")
                 elif extension in copy_exts:

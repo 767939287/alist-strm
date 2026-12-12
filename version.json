@@ -1,12 +1,12 @@
 {
     "stable": {
-        "version": "0.2.2",
+        "version": "0.2.3",
         "release_date": "2026-12-12",
         "download_url": "https://github.com/767939287/alist-strm/releases/latest",
-        "changelog": "v0.2.2：默认与原版一致以 root 运行，兼容 root 所属挂载目录；可显式 PUID/PGID 切换非 root。"
+        "changelog": "v0.2.3：新增「保留远端修改时间」，STRM 与复制文件默认使用 OpenList/WebDAV 的时间戳。"
     },
     "beta": {
-        "version": "0.2.2",
+        "version": "0.2.3",
         "release_date": "2026-12-12",
         "download_url": "https://github.com/767939287/alist-strm/releases/latest",
         "changelog": "同 stable。"

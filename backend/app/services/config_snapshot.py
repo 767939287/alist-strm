@@ -30,6 +30,7 @@ _SETTINGS_EXPORTED = {
     "size_threshold_mb",
     "copy_extensions",
     "max_copy_mb",
+    "preserve_mtime",
     "base_url",
     "url_encode",
     "sign_enabled",

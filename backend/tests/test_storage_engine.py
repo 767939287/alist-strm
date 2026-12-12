@@ -391,3 +391,41 @@ def test_scan_filter_plugin_overrides_formats(admin, tmp_path):
     out = Path(settings.strm_root) / "plugin3-out"
     assert (out / "a.strm").exists()
     assert not (out / "b.strm").exists()
+
+
+def test_preserve_remote_mtime(admin, tmp_path):
+    import os
+
+    source = tmp_path / "mtime-src"
+    source.mkdir()
+    video = source / "movie.mp4"
+    video.write_bytes(b"0" * (3 * 1024 * 1024))
+    sidecar = source / "movie.nfo"
+    sidecar.write_text("<movie/>", encoding="utf-8")
+    remote_time = 1_600_000_000
+    os.utime(video, (remote_time, remote_time))
+    os.utime(sidecar, (remote_time, remote_time))
+
+    storage = _create_local_storage(admin, source)
+    task = _create_task(admin, storage["id"], "mtime-out", name="mtime-task")
+    assert admin.post(f"/api/tasks/{task['id']}/run").status_code == 202
+    assert _wait_for_run(admin, task["id"])["status"] == "success"
+
+    out = Path(settings.strm_root) / "mtime-out"
+    assert abs((out / "movie.strm").stat().st_mtime - remote_time) < 2
+    assert abs((out / "movie.nfo").stat().st_mtime - remote_time) < 2
+
+    disabled = admin.put("/api/settings", json={"preserve_mtime": False})
+    assert disabled.status_code == 200
+
+    source2 = tmp_path / "mtime-src2"
+    source2.mkdir()
+    video2 = source2 / "ep.mp4"
+    video2.write_bytes(b"0" * (3 * 1024 * 1024))
+    os.utime(video2, (remote_time, remote_time))
+    storage2 = _create_local_storage(admin, source2)
+    task2 = _create_task(admin, storage2["id"], "mtime-out2", name="mtime-task2")
+    assert admin.post(f"/api/tasks/{task2['id']}/run").status_code == 202
+    assert _wait_for_run(admin, task2["id"])["status"] == "success"
+    out2 = Path(settings.strm_root) / "mtime-out2"
+    assert abs((out2 / "ep.strm").stat().st_mtime - remote_time) > 60
