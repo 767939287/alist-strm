@@ -185,3 +185,26 @@ def test_bcrypt_rounds_and_rehash():
     assert needs_rehash(current) is False
     assert needs_rehash("$2b$12$abcdefghijklmnopqrstuv") is True
     assert needs_rehash("scrypt:32768:8:1$salt$deadbeef") is True
+
+
+def test_task_list_reports_last_run_status(admin, tmp_path):
+    source = tmp_path / "status-src"
+    source.mkdir()
+    (source / "a.mp4").write_bytes(b"0" * (3 * 1024 * 1024))
+    storage = _storage(admin, source, "status")
+    task = _task(admin, storage["id"], "status-task")
+
+    import time
+
+    assert admin.post(f"/api/tasks/{task['id']}/run").status_code == 202
+    deadline = time.time() + 10
+    status = None
+    while time.time() < deadline:
+        rows = admin.get("/api/tasks").json()
+        row = next(item for item in rows if item["id"] == task["id"])
+        status = row["last_run_status"]
+        if status in {"success", "failed", "canceled"}:
+            break
+        time.sleep(0.1)
+    assert status == "success"
+    assert row["last_run_at"] is not None

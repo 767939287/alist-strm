@@ -15,7 +15,7 @@ export const useAuthStore = defineStore('auth', {
     authenticated: false,
     username: '',
     loaded: false,
-    version: '0.2.6',
+    version: '0.2.7',
   }),
   actions: {
     async refreshStatus() {

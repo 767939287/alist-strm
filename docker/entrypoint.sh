@@ -26,6 +26,12 @@ mkdir -p /config /strm /logs
 
 if [ "$PUID" != "0" ]; then
     chown -R "${PUID}:${PGID}" /config /strm /logs 2>/dev/null || true
+    if [ -n "${AS_CHOWN_DIRS:-}" ]; then
+        # Extra output dirs, e.g. absolute task outputs outside /strm.
+        printf '%s' "$AS_CHOWN_DIRS" | tr ':,' '  ' | while read -r extra; do
+            [ -n "$extra" ] && [ -d "$extra" ] && chown -R "${PUID}:${PGID}" "$extra" 2>/dev/null || true
+        done
+    fi
 fi
 
 if write_test "${PUID}:${PGID}" user; then

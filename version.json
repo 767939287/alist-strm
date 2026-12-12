@@ -1,12 +1,12 @@
 {
     "stable": {
-        "version": "0.2.6",
+        "version": "0.2.7",
         "release_date": "2026-12-12",
         "download_url": "https://github.com/767939287/alist-strm/releases/latest",
-        "changelog": "v0.2.6：登录更快，bcrypt cost 默认 10，旧哈希登录时自动重哈希。"
+        "changelog": "v0.2.7：修复任务列表不显示运行状态；状态常驻轮询；CLI 显式 PUID 覆盖 cli.env。"
     },
     "beta": {
-        "version": "0.2.6",
+        "version": "0.2.7",
         "release_date": "2026-12-12",
         "download_url": "https://github.com/767939287/alist-strm/releases/latest",
         "changelog": "同 stable。"

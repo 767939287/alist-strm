@@ -155,17 +155,25 @@ class TaskEngine:
         stats: dict | None = None,
         error: str | None = None,
     ) -> None:
-        async with SessionLocal() as db:
-            run = await db.get(TaskRun, run_id)
-            if run is None:
-                return
-            run.status = status
-            run.finished_at = datetime.utcnow()
-            if stats is not None:
-                run.stats_json = stats
-            if error:
-                run.error = error[:2000]
-            await db.commit()
+        last_error: Exception | None = None
+        for attempt in range(3):
+            try:
+                async with SessionLocal() as db:
+                    run = await db.get(TaskRun, run_id)
+                    if run is None:
+                        return
+                    run.status = status
+                    run.finished_at = datetime.utcnow()
+                    if stats is not None:
+                        run.stats_json = stats
+                    if error:
+                        run.error = error[:2000]
+                    await db.commit()
+                    return
+            except Exception as exc:  # noqa: BLE001 - retry SQLite lock contention
+                last_error = exc
+                await asyncio.sleep(0.2 * (attempt + 1))
+        logger.error("更新任务运行状态失败 run=%s: %s", run_id, last_error)
 
     async def _execute(self, run_id: int, task_id: int, trigger: str, options: dict) -> None:
         async with self._sem():
@@ -211,7 +219,10 @@ class TaskEngine:
                 run_log.warning("任务已取消")
                 raise
             except Exception as exc:  # noqa: BLE001 - surfaced to the UI
-                await self._finish_run(run_id, "failed", error=str(exc))
+                try:
+                    await self._finish_run(run_id, "failed", error=str(exc))
+                except Exception:  # noqa: BLE001
+                    logger.exception("标记任务失败状态时出错 run=%s", run_id)
                 run_log.error(f"任务失败: {exc}")
                 logger.exception("任务 %s 运行失败", task_id)
             finally:

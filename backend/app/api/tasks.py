@@ -58,6 +58,8 @@ def _to_out(
         delay_max=task.delay_max,
         plugin=task.plugin_json or {},
         next_run_at=get_next_run(task.id) or task.next_run_at,
+        last_run_status=last_status,
+        last_run_at=last_at,
         created_at=task.created_at,
     )
 

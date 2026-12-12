@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.7（2026-12-12）
+
+- 修复任务列表 `last_run_status` 永远为 null：运行状态现在会从 pending/running 正确变为 success/failed/canceled。
+- 任务列表改为常驻 3 秒轮询（静默刷新），并支持窗口重新聚焦时刷新。
+- 任务结束状态更新增加重试，避免 SQLite 锁导致状态卡在 running。
+- Docker CLI：显式传入的 `PUID`/`PGID`/镜像等参数不再被 `cli.env` 覆盖。
+- 容器入口支持 `AS_CHOWN_DIRS`，可为 `/strm` 之外的任务输出目录批量 chown。
+
 ## v0.2.6（2026-12-12）
 
 - 登录加速：bcrypt cost 默认从 12 降到 10，接口耗时约 0.32s → 0.085s。

@@ -2,6 +2,12 @@
 # alist-strm Docker CLI — 一键安装/启停/更新，不依赖 docker compose
 set -euo pipefail
 
+# Remember explicitly passed env vars; cli.env must not override them.
+E_NAME="${NAME-}"; E_IMAGE="${IMAGE-}"; E_PORT="${PORT-}"
+E_BASE_DIR="${BASE_DIR-}"; E_CONFIG_DIR="${CONFIG_DIR-}"; E_STRM_DIR="${STRM_DIR-}"; E_LOGS_DIR="${LOGS_DIR-}"
+E_TZ="${TZ-}"; E_PUID="${PUID-}"; E_PGID="${PGID-}"
+E_ADMIN_USERNAME="${ADMIN_USERNAME-}"; E_ADMIN_PASSWORD="${ADMIN_PASSWORD-}"; E_SETUP_TOKEN="${SETUP_TOKEN-}"
+
 NAME="${NAME:-alist-strm}"
 IMAGE="${IMAGE:-ghcr.io/767939287/alist-strm:latest}"
 PORT="${PORT:-5000}"
@@ -31,6 +37,20 @@ LOGS_DIR="${LOGS_DIR:-$BASE_DIR/logs}"
 TZ="${TZ:-Asia/Shanghai}"
 PUID="${PUID:-0}"
 PGID="${PGID:-0}"
+
+[ -n "$E_NAME" ] && NAME="$E_NAME"
+[ -n "$E_IMAGE" ] && IMAGE="$E_IMAGE"
+[ -n "$E_PORT" ] && PORT="$E_PORT"
+[ -n "$E_BASE_DIR" ] && BASE_DIR="$E_BASE_DIR"
+[ -n "$E_CONFIG_DIR" ] && CONFIG_DIR="$E_CONFIG_DIR"
+[ -n "$E_STRM_DIR" ] && STRM_DIR="$E_STRM_DIR"
+[ -n "$E_LOGS_DIR" ] && LOGS_DIR="$E_LOGS_DIR"
+[ -n "$E_TZ" ] && TZ="$E_TZ"
+[ -n "$E_PUID" ] && PUID="$E_PUID"
+[ -n "$E_PGID" ] && PGID="$E_PGID"
+[ -n "$E_ADMIN_USERNAME" ] && ADMIN_USERNAME="$E_ADMIN_USERNAME"
+[ -n "$E_ADMIN_PASSWORD" ] && ADMIN_PASSWORD="$E_ADMIN_PASSWORD"
+[ -n "$E_SETUP_TOKEN" ] && SETUP_TOKEN="$E_SETUP_TOKEN"
 
 info() { printf '\033[36m[alist-strm]\033[0m %s\n' "$*"; }
 warn() { printf '\033[33m[alist-strm]\033[0m %s\n' "$*" >&2; }

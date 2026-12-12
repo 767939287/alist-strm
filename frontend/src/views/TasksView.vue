@@ -102,8 +102,8 @@ const strmPreview = computed(() => {
   return `${base}/${folder}`
 })
 
-async function load() {
-  loading.value = true
+async function load(silent = false) {
+  if (!silent) loading.value = true
   try {
     const [taskResponse, storageResponse, settingsResponse] = await Promise.all([
       api.get('/tasks'),
@@ -135,7 +135,7 @@ async function load() {
   } catch (error) {
     ElMessage.error(errorMessage(error))
   } finally {
-    loading.value = false
+    if (!silent) loading.value = false
   }
 }
 
@@ -432,8 +432,11 @@ onMounted(async () => {
     dialogVisible.value = true
   }
   pollTimer = window.setInterval(() => {
-    if (tasks.value.some(isRunning)) load()
+    if (!saving.value && !dialogVisible.value) load(true)
   }, 3000)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') load(true)
+  })
 })
 
 onBeforeUnmount(() => {
