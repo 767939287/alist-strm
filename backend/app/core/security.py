@@ -7,15 +7,21 @@ import hmac
 
 import bcrypt
 
+from app.core.config import settings
+
 # bcrypt silently truncates beyond 72 bytes, so enforce a clear limit instead.
 MAX_PASSWORD_BYTES = 72
+
+
+def _rounds() -> int:
+    return max(4, min(15, int(settings.bcrypt_rounds)))
 
 
 def hash_password(password: str) -> str:
     raw = password.encode("utf-8")
     if len(raw) > MAX_PASSWORD_BYTES:
         raise ValueError("password must be at most 72 bytes")
-    return bcrypt.hashpw(raw, bcrypt.gensalt()).decode("utf-8")
+    return bcrypt.hashpw(raw, bcrypt.gensalt(rounds=_rounds())).decode("utf-8")
 
 
 def _verify_werkzeug(password: str, encoded: str) -> bool:
@@ -49,8 +55,17 @@ def _verify_werkzeug(password: str, encoded: str) -> bool:
     return hmac.compare_digest(computed, digest)
 
 
+def _bcrypt_cost(password_hash: str) -> int | None:
+    try:
+        return int(password_hash.split("$")[2])
+    except (IndexError, ValueError):
+        return None
+
+
 def needs_rehash(password_hash: str) -> bool:
-    return not password_hash.startswith(("$2a$", "$2b$", "$2y$"))
+    if not password_hash.startswith(("$2a$", "$2b$", "$2y$")):
+        return True
+    return _bcrypt_cost(password_hash) != _rounds()
 
 
 def verify_password(password: str, password_hash: str) -> bool:

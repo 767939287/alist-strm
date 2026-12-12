@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "alist-strm"
-    version: str = "0.2.5"
+    version: str = "0.2.6"
     debug: bool = False
     host: str = "0.0.0.0"
     port: int = 5000
@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     session_cookie: str = "as_session"
     session_max_age: int = 7 * 24 * 3600
     max_concurrent_runs: int = 2
+    bcrypt_rounds: int = 10
     tz: str = "Asia/Shanghai"
     enable_scheduler: bool = True
     update_url: str = ""

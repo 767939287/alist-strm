@@ -1,12 +1,12 @@
 {
     "stable": {
-        "version": "0.2.5",
+        "version": "0.2.6",
         "release_date": "2026-12-12",
         "download_url": "https://github.com/767939287/alist-strm/releases/latest",
-        "changelog": "v0.2.5：config.yaml 成为配置来源（启动加载、设置页可重新加载）；修复设置页保存报错。"
+        "changelog": "v0.2.6：登录更快，bcrypt cost 默认 10，旧哈希登录时自动重哈希。"
     },
     "beta": {
-        "version": "0.2.5",
+        "version": "0.2.6",
         "release_date": "2026-12-12",
         "download_url": "https://github.com/767939287/alist-strm/releases/latest",
         "changelog": "同 stable。"

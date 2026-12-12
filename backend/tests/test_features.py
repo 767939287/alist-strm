@@ -174,3 +174,14 @@ def test_settings_accept_unchanged_strm_root(admin):
 
     rejected = admin.put("/api/settings", json={"strm_root": "/etc/strm"})
     assert rejected.status_code == 400
+
+
+def test_bcrypt_rounds_and_rehash():
+    from app.core.config import settings
+    from app.core.security import hash_password, needs_rehash
+
+    current = hash_password("test-password")
+    assert f"$2b${settings.bcrypt_rounds}$" in current
+    assert needs_rehash(current) is False
+    assert needs_rehash("$2b$12$abcdefghijklmnopqrstuv") is True
+    assert needs_rehash("scrypt:32768:8:1$salt$deadbeef") is True
