@@ -267,3 +267,11 @@ html.dark .login-card {
   width: 100%;
   padding: 10px 0;
 }
+
+/* Log drawer fills the viewport height so the console scrolls internally. */
+.log-drawer .el-drawer__body {
+  display: flex;
+  flex-direction: column;
+  padding-top: 8px;
+  overflow: hidden;
+}

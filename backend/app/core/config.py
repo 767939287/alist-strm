@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     setup_token: str = ""
     session_cookie: str = "as_session"
     session_max_age: int = 7 * 24 * 3600
+    max_concurrent_runs: int = 2
+    tz: str = "Asia/Shanghai"
+    enable_scheduler: bool = True
 
     # Optional bootstrap admin, mainly for containers.  When set, the setup
     # screen is skipped and the account is created on first start.

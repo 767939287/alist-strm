@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -12,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user
 from app.core.db import get_db
 from app.models import Storage, User
+from app.storages import StorageError, build_storage
 from app.schemas import StorageIn, StorageOut
 
 router = APIRouter(
@@ -133,21 +135,46 @@ async def delete_storage(storage_id: int, db: AsyncSession = Depends(get_db)) ->
 
 @router.post("/{storage_id}/test")
 async def test_storage(storage_id: int, db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
-    await _get_storage(db, storage_id)
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="存储连通性测试将在 M1 提供",
-    )
+    storage = await _get_storage(db, storage_id)
+    try:
+        adapter = build_storage(storage)
+        async with adapter:
+            details = await asyncio.wait_for(adapter.test(), timeout=20)
+    except StorageError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail="连接存储超时") from exc
+    return {"ok": True, "details": details}
 
 
 @router.get("/{storage_id}/browse")
 async def browse_storage(
     storage_id: int,
     path: str = "/",
+    refresh: bool = False,
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    await _get_storage(db, storage_id)
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="目录浏览将在 M1 提供",
-    )
+    storage = await _get_storage(db, storage_id)
+    try:
+        adapter = build_storage(storage)
+        async with adapter:
+            entries = await asyncio.wait_for(adapter.list(path, refresh=refresh), timeout=30)
+    except StorageError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail="读取目录超时") from exc
+    return {
+        "path": path,
+        "count": len(entries),
+        "entries": [
+            {
+                "name": entry.name,
+                "path": entry.path,
+                "is_dir": entry.is_dir,
+                "size": entry.size,
+                "modified": entry.modified,
+                "sign": entry.sign,
+            }
+            for entry in entries
+        ],
+    }

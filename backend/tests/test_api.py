@@ -145,7 +145,10 @@ def test_task_crud(storage, admin):
     assert updated.json()["remote_path"] == "/115open/MP4-2026"
     assert updated.json()["mode"] == "sync"
 
-    assert admin.post(f"/api/tasks/{task['id']}/run").status_code == 501
+    started = admin.post(f"/api/tasks/{task['id']}/run")
+    assert started.status_code == 202
+    canceled = admin.post(f"/api/tasks/{task['id']}/cancel")
+    assert canceled.status_code in (200, 409)
     assert admin.delete(f"/api/tasks/{task['id']}").status_code == 200
 
 

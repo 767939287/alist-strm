@@ -20,12 +20,14 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.api import auth, health, plugins, settings as settings_api, storages, tasks
+from app.api import auth, health, plugins, resolver, settings as settings_api, storages, tasks
 from app.core.config import BACKEND_DIR, settings
 from app.core.db import SessionLocal, engine
 from app.core.logging import setup_logging
 from app.models import User
 from app.core.security import hash_password
+from app.services.scheduler import refresh_jobs, scheduler
+from app.services.task_engine import task_engine
 
 logger = logging.getLogger(__name__)
 
@@ -73,8 +75,19 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         total = await db.scalar(select(func.count(User.id)))
     if not total:
         logger.warning("首次初始化令牌: %s", settings.resolve_setup_token())
+
+    await task_engine.recover_stale_runs()
+    if settings.enable_scheduler and not scheduler.running:
+        scheduler.start()
+        await refresh_jobs()
+        logger.info("任务调度器已启动")
+
     logger.info("%s %s 启动完成", settings.app_name, settings.version)
     yield
+
+    if scheduler.running:
+        scheduler.shutdown(wait=False)
+    await task_engine.shutdown()
     await engine.dispose()
 
 
@@ -113,6 +126,7 @@ def create_app() -> FastAPI:
     app.include_router(tasks.router)
     app.include_router(plugins.router)
     app.include_router(settings_api.router)
+    app.include_router(resolver.router)
 
     if settings.frontend_dist.is_dir():
         app.mount("/", StaticFiles(directory=str(settings.frontend_dist), html=True), name="frontend")

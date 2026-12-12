@@ -1,0 +1,396 @@
+"""Task execution engine.
+
+Single asyncio process, no subprocesses: duplicate clicks share one run,
+remote calls respect the per-task delay, local writes never sleep.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import random
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import quote
+
+from sqlalchemy import delete, select
+
+from app.api.settings import load_settings
+from app.core.config import settings
+from app.core.db import SessionLocal
+from app.core.signing import canonical_path, get_sign_secret, sign_path
+from app.models import DirCache, Storage, Task, TaskRun
+from app.services.run_logger import RunLogger
+from app.storages import Entry, StorageAdapter, StorageError, build_storage
+
+logger = logging.getLogger(__name__)
+
+
+class TaskBusyError(RuntimeError):
+    def __init__(self, task_id: int):
+        super().__init__(f"任务 {task_id} 正在运行")
+        self.task_id = task_id
+
+
+class TaskNotFoundError(RuntimeError):
+    pass
+
+
+def _safe_segment(name: str) -> str | None:
+    if not name or name in {".", ".."} or "/" in name or "\\" in name:
+        return None
+    if any(ord(ch) < 32 for ch in name):
+        return None
+    return name
+
+
+def _extensions(value: object) -> set[str]:
+    return {item.strip().lower().lstrip(".") for item in str(value or "").split(",") if item.strip()}
+
+
+class TaskEngine:
+    def __init__(self) -> None:
+        self._running: dict[int, asyncio.Task] = {}
+        self._semaphore: asyncio.Semaphore | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+
+    def _sem(self) -> asyncio.Semaphore:
+        loop = asyncio.get_running_loop()
+        if self._loop is not loop or self._semaphore is None:
+            self._loop = loop
+            self._semaphore = asyncio.Semaphore(max(1, int(settings.max_concurrent_runs)))
+        return self._semaphore
+
+    def is_running(self, task_id: int) -> bool:
+        handle = self._running.get(task_id)
+        return bool(handle and not handle.done())
+
+    async def recover_stale_runs(self) -> None:
+        async with SessionLocal() as db:
+            runs = (
+                await db.scalars(select(TaskRun).where(TaskRun.status.in_(("pending", "running"))))
+            ).all()
+            for run in runs:
+                run.status = "failed"
+                run.error = "服务重启，运行中断"
+                run.finished_at = datetime.utcnow()
+            await db.commit()
+            if runs:
+                logger.info("已把 %s 个中断的运行标记为失败", len(runs))
+
+    async def start_run(self, task_id: int, trigger: str = "manual") -> int:
+        if self.is_running(task_id):
+            raise TaskBusyError(task_id)
+
+        async with SessionLocal() as db:
+            task = await db.get(Task, task_id)
+            if task is None:
+                raise TaskNotFoundError(f"任务 {task_id} 不存在")
+            run = TaskRun(task_id=task_id, status="pending", stats_json={"trigger": trigger})
+            db.add(run)
+            await db.commit()
+            await db.refresh(run)
+            run_id = run.id
+            task.last_run_id = run_id
+            await db.commit()
+
+        handle = asyncio.get_running_loop().create_task(self._execute(run_id, task_id, trigger))
+        self._running[task_id] = handle
+        handle.add_done_callback(lambda _future, tid=task_id: self._running.pop(tid, None))
+        return run_id
+
+    async def cancel(self, task_id: int) -> bool:
+        handle = self._running.get(task_id)
+        if handle is None or handle.done():
+            return False
+        handle.cancel()
+        try:
+            await handle
+        except asyncio.CancelledError:
+            pass
+        return True
+
+    async def shutdown(self) -> None:
+        handles = [handle for handle in self._running.values() if not handle.done()]
+        for handle in handles:
+            handle.cancel()
+        if handles:
+            await asyncio.gather(*handles, return_exceptions=True)
+        self._running.clear()
+        self._semaphore = None
+        self._loop = None
+
+    async def _finish_run(
+        self,
+        run_id: int,
+        status: str,
+        stats: dict | None = None,
+        error: str | None = None,
+    ) -> None:
+        async with SessionLocal() as db:
+            run = await db.get(TaskRun, run_id)
+            if run is None:
+                return
+            run.status = status
+            run.finished_at = datetime.utcnow()
+            if stats is not None:
+                run.stats_json = stats
+            if error:
+                run.error = error[:2000]
+            await db.commit()
+
+    async def _execute(self, run_id: int, task_id: int, trigger: str) -> None:
+        async with self._sem():
+            run_log = RunLogger(task_id, run_id)
+            try:
+                async with SessionLocal() as db:
+                    task = await db.get(Task, task_id)
+                    if task is None:
+                        raise TaskNotFoundError(f"任务 {task_id} 不存在")
+                    storage = await db.get(Storage, task.storage_id)
+                    if storage is None:
+                        raise StorageError("任务关联的存储已被删除")
+                    stored = await load_settings(db)
+                    secret = None
+                    if stored.get("sign_enabled") and stored.get("base_url"):
+                        secret = await get_sign_secret(db)
+                    run = await db.get(TaskRun, run_id)
+                    if run is not None:
+                        run.status = "running"
+                        run.started_at = datetime.utcnow()
+                        await db.commit()
+
+                run_log.info(f"开始任务: {task.name}（触发: {trigger}）")
+                run_log.info(f"存储: {storage.name} ({storage.driver}) 远程路径: {task.remote_path}")
+                run_log.info(f"模式: {'增量' if task.mode == 'incremental' else '同步'} | 目录时间检查: {task.mtime_check}")
+                if task.refresh_before_scan:
+                    run_log.info("生成前刷新: 开启（每个目录都会强制刷新）")
+
+                adapter = build_storage(storage)
+                async with adapter:
+                    stats = await self._scan(task, storage, adapter, stored, secret, run_log)
+
+                await self._finish_run(run_id, "success", stats)
+                run_log.info(
+                    "任务完成: 目录 {dirs_listed}，视频 {video_files}，新建 {strm_created}，"
+                    "跳过 {strm_unchanged}，复制 {copied}，删除 {deleted}".format(**stats)
+                )
+            except asyncio.CancelledError:
+                await self._finish_run(run_id, "canceled", error="用户取消")
+                run_log.warning("任务已取消")
+                raise
+            except Exception as exc:  # noqa: BLE001 - surfaced to the UI
+                await self._finish_run(run_id, "failed", error=str(exc))
+                run_log.error(f"任务失败: {exc}")
+                logger.exception("任务 %s 运行失败", task_id)
+            finally:
+                run_log.close()
+
+    async def _scan(
+        self,
+        task: Task,
+        storage: Storage,
+        adapter: StorageAdapter,
+        stored: dict,
+        secret: str | None,
+        run_log: RunLogger,
+    ) -> dict:
+        output_root = self._output_root(task)
+        output_root.mkdir(parents=True, exist_ok=True)
+        run_log.info(f"输出目录: {output_root}")
+
+        media_exts = _extensions(stored.get("media_extensions"))
+        copy_exts = _extensions(stored.get("copy_extensions"))
+        threshold = max(0, int(stored.get("size_threshold_mb") or 0)) * 1024 * 1024
+        max_copy = max(0, int(stored.get("max_copy_mb") or 0)) * 1024 * 1024
+        base_url = str(stored.get("base_url") or "").rstrip("/")
+        sign_enabled = bool(stored.get("sign_enabled", True))
+        if not base_url:
+            run_log.warning("未配置基础地址，STRM 将写入存储直链（无法使用签名解析）")
+
+        stats = {
+            "dirs_listed": 0,
+            "video_files": 0,
+            "strm_created": 0,
+            "strm_unchanged": 0,
+            "copied": 0,
+            "copy_skipped": 0,
+            "deleted": 0,
+            "skipped_dirs": 0,
+            "errors": 0,
+        }
+        expected: set[Path] = set()
+        visited: set[str] = set()
+        cache = await self._load_dir_cache(task.id)
+        new_cache: dict[str, float | None] = {}
+
+        async def pause() -> None:
+            if task.delay_max > 0:
+                await asyncio.sleep(random.uniform(task.delay_min, task.delay_max))
+
+        async def copy_entry(entry: Entry, target: Path) -> None:
+            if max_copy and entry.size > max_copy:
+                run_log.warning(f"跳过复制（超过上限 {max_copy // 1024 // 1024}MB）: {entry.path}")
+                stats["copy_skipped"] += 1
+                return
+            if target.exists() and entry.size and target.stat().st_size == entry.size:
+                stats["copy_skipped"] += 1
+                return
+            target.parent.mkdir(parents=True, exist_ok=True)
+            tmp = target.with_name(target.name + ".part")
+            downloaded = 0
+            try:
+                with tmp.open("wb") as handle:
+                    async for chunk in adapter.download(entry.path):
+                        handle.write(chunk)
+                        downloaded += len(chunk)
+                        if max_copy and downloaded > max_copy:
+                            raise StorageError("文件超过复制上限")
+                if entry.size and downloaded != entry.size:
+                    raise StorageError(f"大小不一致（远端 {entry.size}，实际 {downloaded}）")
+                os.replace(tmp, target)
+                stats["copied"] += 1
+                run_log.info(f"复制: {entry.path} -> {target}")
+            except Exception as exc:
+                stats["errors"] += 1
+                run_log.warning(f"复制失败 {entry.path}: {exc}")
+                with_path = tmp
+                if with_path.exists():
+                    with_path.unlink(missing_ok=True)
+            await pause()
+
+        def build_content(entry: Entry) -> str:
+            if secret and sign_enabled and base_url:
+                encoded = quote(canonical_path(entry.path).lstrip("/"), safe="/")
+                signature = sign_path(secret, storage.id, entry.path)
+                return f"{base_url}/s/{storage.id}/{encoded}?sign={signature}"
+            return adapter.direct_url(entry.path, entry.sign)
+
+        async def walk(remote_path: str, local_dir: Path) -> None:
+            if remote_path in visited:
+                return
+            visited.add(remote_path)
+            local_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                entries = await adapter.list(remote_path, refresh=task.refresh_before_scan)
+            except StorageError as exc:
+                stats["errors"] += 1
+                run_log.error(f"读取目录失败 {remote_path}: {exc}")
+                return
+            stats["dirs_listed"] += 1
+            run_log.info(f"读取目录: {remote_path}（{len(entries)} 项）")
+            await pause()
+
+            for entry in entries:
+                name = _safe_segment(entry.name)
+                if name is None:
+                    run_log.warning(f"跳过非法文件名: {entry.name!r}")
+                    continue
+                if entry.is_dir:
+                    child_local = local_dir / name
+                    cached_mtime = cache.get(entry.path)
+                    if (
+                        task.mtime_check
+                        and task.mode == "incremental"
+                        and entry.modified is not None
+                        and cached_mtime is not None
+                        and abs(cached_mtime - entry.modified) < 1
+                        and child_local.exists()
+                    ):
+                        stats["skipped_dirs"] += 1
+                        run_log.debug(f"跳过未变目录: {entry.path}")
+                        new_cache[entry.path] = entry.modified
+                        continue
+                    await walk(entry.path, child_local)
+                    new_cache[entry.path] = entry.modified
+                    continue
+
+                extension = Path(name).suffix.lower().lstrip(".")
+                if extension in media_exts and entry.size >= threshold:
+                    stats["video_files"] += 1
+                    target = local_dir / f"{Path(name).stem}.strm"
+                    expected.add(target.resolve())
+                    content = build_content(entry)
+                    if target.exists():
+                        try:
+                            existing = target.read_text(encoding="utf-8").strip()
+                        except OSError:
+                            existing = ""
+                        if existing == content:
+                            stats["strm_unchanged"] += 1
+                            continue
+                    target.write_text(content, encoding="utf-8")
+                    stats["strm_created"] += 1
+                    run_log.info(f"生成: {target}")
+                elif extension in copy_exts:
+                    await copy_entry(entry, local_dir / name)
+                else:
+                    run_log.debug(
+                        f"忽略文件: {name} ext={extension!r} size={entry.size} "
+                        f"media={extension in media_exts} threshold={threshold}"
+                    )
+
+        await walk(task.remote_path or "/", output_root)
+        await self._save_dir_cache(task.id, new_cache)
+
+        if task.mode == "sync":
+            other_roots = await self._other_output_roots(task.id)
+            for strm_file in output_root.rglob("*.strm"):
+                resolved = strm_file.resolve()
+                if any(root == resolved.parent or root in resolved.parents for root in other_roots):
+                    continue
+                if resolved not in expected:
+                    try:
+                        strm_file.unlink()
+                        stats["deleted"] += 1
+                        run_log.info(f"删除失效 STRM: {strm_file}")
+                    except OSError as exc:
+                        stats["errors"] += 1
+                        run_log.warning(f"删除失败 {strm_file}: {exc}")
+            self._prune_empty_dirs(output_root)
+
+        return stats
+
+    async def _other_output_roots(self, task_id: int) -> list[Path]:
+        async with SessionLocal() as db:
+            tasks = (await db.scalars(select(Task).where(Task.id != task_id))).all()
+        roots: list[Path] = []
+        for task in tasks:
+            path = Path(task.local_name or task.name).expanduser()
+            if not path.is_absolute():
+                path = Path(settings.strm_root) / path
+            roots.append(path.resolve())
+        return roots
+
+    @staticmethod
+    def _output_root(task: Task) -> Path:
+        raw = task.local_name or task.name
+        path = Path(raw).expanduser()
+        if not path.is_absolute():
+            path = Path(settings.strm_root) / path
+        return path.resolve()
+
+    async def _load_dir_cache(self, task_id: int) -> dict[str, float | None]:
+        async with SessionLocal() as db:
+            rows = (await db.scalars(select(DirCache).where(DirCache.task_id == task_id))).all()
+            return {row.path: row.mtime for row in rows}
+
+    async def _save_dir_cache(self, task_id: int, data: dict[str, float | None]) -> None:
+        async with SessionLocal() as db:
+            await db.execute(delete(DirCache).where(DirCache.task_id == task_id))
+            for path, mtime in data.items():
+                db.add(DirCache(task_id=task_id, path=path, mtime=mtime))
+            await db.commit()
+
+    @staticmethod
+    def _prune_empty_dirs(root: Path) -> None:
+        for directory in sorted(root.rglob("*"), key=lambda p: len(p.parts), reverse=True):
+            if directory.is_dir():
+                try:
+                    directory.rmdir()
+                except OSError:
+                    pass
+
+
+task_engine = TaskEngine()

@@ -9,8 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from fastapi.responses import StreamingResponse
-from sqlalchemy import select
+from fastapi.responses import FileResponse, StreamingResponse
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,6 +19,9 @@ from app.core.config import settings
 from app.core.db import get_db
 from app.models import Storage, Task, TaskRun, User
 from app.schemas import TaskIn, TaskOut, normalize_output_dir
+from app.services.log_hub import log_hub
+from app.services.scheduler import get_next_run, refresh_jobs, validate_cron
+from app.services.task_engine import TaskBusyError, TaskNotFoundError, task_engine
 
 logger = logging.getLogger(__name__)
 router = APIRouter(
@@ -28,7 +31,12 @@ router = APIRouter(
 )
 
 
-def _to_out(task: Task, storage_name: str | None) -> TaskOut:
+def _to_out(
+    task: Task,
+    storage_name: str | None,
+    last_status: str | None = None,
+    last_at: Any = None,
+) -> TaskOut:
     return TaskOut(
         id=task.id,
         name=task.name,
@@ -45,7 +53,7 @@ def _to_out(task: Task, storage_name: str | None) -> TaskOut:
         delay_min=task.delay_min,
         delay_max=task.delay_max,
         plugin=task.plugin_json or {},
-        next_run_at=task.next_run_at,
+        next_run_at=get_next_run(task.id) or task.next_run_at,
         created_at=task.created_at,
     )
 
@@ -99,16 +107,28 @@ async def _ensure_unique_local_dir(
 
 @router.get("", response_model=list[TaskOut])
 async def list_tasks(db: AsyncSession = Depends(get_db)) -> list[TaskOut]:
+    latest = (
+        select(TaskRun.task_id, func.max(TaskRun.id).label("run_id"))
+        .group_by(TaskRun.task_id)
+        .subquery()
+    )
     rows = (
-        await db.execute(select(Task, Storage.name).outerjoin(Storage, Task.storage_id == Storage.id).order_by(Task.id))
+        await db.execute(
+            select(Task, Storage.name, TaskRun.status, TaskRun.finished_at)
+            .outerjoin(Storage, Task.storage_id == Storage.id)
+            .outerjoin(latest, latest.c.task_id == Task.id)
+            .outerjoin(TaskRun, TaskRun.id == latest.c.run_id)
+            .order_by(Task.id)
+        )
     ).all()
-    return [_to_out(task, storage_name) for task, storage_name in rows]
+    return [_to_out(task, storage_name, status, finished) for task, storage_name, status, finished in rows]
 
 
 @router.post("", response_model=TaskOut, status_code=status.HTTP_201_CREATED)
 async def create_task(payload: TaskIn, db: AsyncSession = Depends(get_db)) -> TaskOut:
     storage = await _validate_storage(db, payload.storage_id)
     await _ensure_unique_name(db, payload.name)
+    _validate_cron(payload.cron)
     local_name = normalize_output_dir(payload.local_name or payload.name)
     await _ensure_unique_local_dir(db, local_name)
     task = Task(
@@ -133,6 +153,7 @@ async def create_task(payload: TaskIn, db: AsyncSession = Depends(get_db)) -> Ta
         await db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="任务名称或输出目录已存在")
     await db.refresh(task)
+    await refresh_jobs()
     return _to_out(task, storage.name)
 
 
@@ -145,6 +166,7 @@ async def update_task(
     task = await _get_task(db, task_id)
     storage = await _validate_storage(db, payload.storage_id)
     await _ensure_unique_name(db, payload.name, exclude_id=task_id)
+    _validate_cron(payload.cron)
     local_name = normalize_output_dir(payload.local_name or payload.name)
     await _ensure_unique_local_dir(db, local_name, exclude_id=task_id)
 
@@ -167,24 +189,39 @@ async def update_task(
         await db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="任务名称或输出目录已存在")
     await db.refresh(task)
+    await refresh_jobs()
     return _to_out(task, storage.name)
 
 
 @router.delete("/{task_id}")
 async def delete_task(task_id: int, db: AsyncSession = Depends(get_db)) -> dict[str, bool]:
     task = await _get_task(db, task_id)
+    await task_engine.cancel(task_id)
     await db.delete(task)
     await db.commit()
+    await refresh_jobs()
     return {"ok": True}
 
 
-@router.post("/{task_id}/run")
+@router.post("/{task_id}/run", status_code=status.HTTP_202_ACCEPTED)
 async def run_task(task_id: int, db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
     await _get_task(db, task_id)
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail="任务引擎将在 M1 提供",
-    )
+    try:
+        run_id = await task_engine.start_run(task_id, trigger="manual")
+    except TaskBusyError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except TaskNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return {"run_id": run_id, "status": "started"}
+
+
+@router.post("/{task_id}/cancel")
+async def cancel_task(task_id: int, db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
+    await _get_task(db, task_id)
+    canceled = await task_engine.cancel(task_id)
+    if not canceled:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="任务当前没有在运行")
+    return {"ok": True}
 
 
 @router.get("/{task_id}/runs")
@@ -229,6 +266,23 @@ def _read_log_tail(path: Path, after: int, limit: int) -> dict[str, Any]:
     return {"lines": lines, "offset": position, "eof": position >= size}
 
 
+@router.get("/{task_id}/logs/download")
+async def download_logs(
+    task_id: int,
+    run_id: int | None = None,
+    db: AsyncSession = Depends(get_db),
+) -> FileResponse:
+    await _get_task(db, task_id)
+    path = _log_file(task_id, run_id)
+    if not path.exists():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="日志文件不存在")
+    return FileResponse(
+        path,
+        media_type="text/plain; charset=utf-8",
+        filename=f"task-{task_id}-{run_id if run_id is not None else 'latest'}.log",
+    )
+
+
 @router.get("/{task_id}/logs")
 async def task_logs(
     task_id: int,
@@ -247,20 +301,38 @@ async def stream_task_logs(
     run_id: int | None = None,
     db: AsyncSession = Depends(get_db),
 ) -> StreamingResponse:
-    """SSE placeholder: real-time tailing arrives in M2."""
     await _get_task(db, task_id)
-    tail = await asyncio.to_thread(_read_log_tail, _log_file(task_id, run_id), 0, 200)
+    history = await asyncio.to_thread(_read_log_tail, _log_file(task_id, run_id), 0, 300)
+    queue = log_hub.subscribe(task_id)
 
     async def event_stream():
-        yield "retry: 3000\n\n"
-        yield "event: ready\ndata: {}\n\n"
-        for line in tail["lines"]:
-            payload = json.dumps({"line": line}, ensure_ascii=False)
-            yield f"event: log\ndata: {payload}\n\n"
-        yield "event: end\ndata: {}\n\n"
+        try:
+            yield "retry: 3000\n\n"
+            for line in history["lines"]:
+                payload = json.dumps({"run_id": run_id, "line": line}, ensure_ascii=False)
+                yield f"event: log\ndata: {payload}\n\n"
+            yield "event: ready\ndata: {}\n\n"
+            while True:
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=15)
+                except asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
+                    continue
+                if run_id is not None and event.get("run_id") != run_id:
+                    continue
+                yield f"event: log\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
+        finally:
+            log_hub.unsubscribe(task_id, queue)
 
     return StreamingResponse(
         event_stream(),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+def _validate_cron(expression: str) -> None:
+    try:
+        validate_cron(expression)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc

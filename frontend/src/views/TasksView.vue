@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Delete, Document, Edit, Plus, VideoPlay } from '@element-plus/icons-vue'
+import { CircleClose, Delete, Document, Edit, Plus, VideoPlay } from '@element-plus/icons-vue'
 import { api, errorMessage } from '../api'
+import LogDrawer from '../components/LogDrawer.vue'
 
 interface TaskRow {
   id: number
@@ -21,6 +22,8 @@ interface TaskRow {
   delay_max: number
   plugin: Record<string, unknown>
   next_run_at: string | null
+  last_run_status: string | null
+  last_run_at: string | null
 }
 
 interface StorageRow {
@@ -36,6 +39,10 @@ const loading = ref(false)
 const saving = ref(false)
 const dialogVisible = ref(false)
 const editingId = ref<number | null>(null)
+const logOpen = ref(false)
+const logTaskId = ref<number | null>(null)
+const logTaskName = ref('')
+let pollTimer: number | undefined
 
 const form = reactive({
   name: '',
@@ -167,10 +174,69 @@ async function save() {
 async function runTask(row: TaskRow) {
   try {
     await api.post(`/tasks/${row.id}/run`)
-    ElMessage.success('任务已开始运行')
+    ElMessage.success(`任务「${row.name}」已开始运行`)
+    await load()
   } catch (error) {
-    ElMessage.info(errorMessage(error))
+    ElMessage.warning(errorMessage(error))
   }
+}
+
+async function cancelTask(row: TaskRow) {
+  try {
+    await api.post(`/tasks/${row.id}/cancel`)
+    ElMessage.success('已取消运行')
+    await load()
+  } catch (error) {
+    ElMessage.warning(errorMessage(error))
+  }
+}
+
+async function runAll() {
+  const targets = tasks.value.filter((row) => !isRunning(row))
+  if (!targets.length) {
+    ElMessage.info('没有可运行的任务')
+    return
+  }
+  let started = 0
+  for (const row of targets) {
+    try {
+      await api.post(`/tasks/${row.id}/run`)
+      started += 1
+    } catch (error) {
+      ElMessage.warning(`${row.name}: ${errorMessage(error)}`)
+    }
+  }
+  if (started) ElMessage.success(`已启动 ${started} 个任务`)
+  await load()
+}
+
+function openLog(row: TaskRow) {
+  logTaskId.value = row.id
+  logTaskName.value = row.name
+  logOpen.value = true
+}
+
+function isRunning(row: TaskRow) {
+  return row.last_run_status === 'running' || row.last_run_status === 'pending'
+}
+
+function statusText(status: string | null) {
+  const map: Record<string, string> = {
+    running: '运行中',
+    pending: '排队中',
+    success: '成功',
+    failed: '失败',
+    canceled: '已取消',
+  }
+  return status ? map[status] || status : '未运行'
+}
+
+function statusType(status: string | null): 'success' | 'warning' | 'danger' | 'info' | 'primary' {
+  if (status === 'success') return 'success'
+  if (status === 'running' || status === 'pending') return 'primary'
+  if (status === 'failed') return 'danger'
+  if (status === 'canceled') return 'warning'
+  return 'info'
 }
 
 async function removeTask(row: TaskRow) {
@@ -199,7 +265,16 @@ function nextRunText(value: string | null) {
   return new Date(normalized).toLocaleString()
 }
 
-onMounted(load)
+onMounted(() => {
+  load()
+  pollTimer = window.setInterval(() => {
+    if (tasks.value.some(isRunning)) load()
+  }, 3000)
+})
+
+onBeforeUnmount(() => {
+  if (pollTimer) window.clearInterval(pollTimer)
+})
 </script>
 
 <template>
@@ -207,7 +282,7 @@ onMounted(load)
     <div class="page-head">
       <h2 class="page-title">任务管理</h2>
       <div class="head-actions">
-        <el-button type="primary" plain :disabled="!tasks.length" @click="ElMessage.info('批量运行将在 M1 提供')">
+        <el-button type="primary" plain :disabled="!tasks.length" @click="runAll">
           <el-icon style="margin-right: 6px"><VideoPlay /></el-icon>
           运行所有
         </el-button>
@@ -242,15 +317,33 @@ onMounted(load)
           <span class="muted">{{ nextRunText(row.next_run_at) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="190" align="center">
+      <el-table-column label="状态" width="110">
         <template #default="{ row }">
-          <el-button circle plain type="primary" size="small" title="运行" @click="runTask(row)">
+          <el-tag size="small" effect="plain" :type="statusType(row.last_run_status)">
+            {{ statusText(row.last_run_status) }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="240" align="center">
+        <template #default="{ row }">
+          <el-button circle plain type="primary" size="small" title="运行" :disabled="isRunning(row)" @click="runTask(row)">
             <el-icon><VideoPlay /></el-icon>
+          </el-button>
+          <el-button
+            v-if="isRunning(row)"
+            circle
+            plain
+            type="warning"
+            size="small"
+            title="取消"
+            @click="cancelTask(row)"
+          >
+            <el-icon><CircleClose /></el-icon>
           </el-button>
           <el-button circle plain size="small" title="编辑" @click="openEdit(row)">
             <el-icon><Edit /></el-icon>
           </el-button>
-          <el-button circle plain type="success" size="small" title="日志" @click="ElMessage.info('实时日志面板将在 M2 提供')">
+          <el-button circle plain type="success" size="small" title="日志" @click="openLog(row)">
             <el-icon><Document /></el-icon>
           </el-button>
           <el-button circle plain type="danger" size="small" title="删除" @click="removeTask(row)">
@@ -359,6 +452,8 @@ onMounted(load)
       <el-button type="primary" :loading="saving" @click="save">保存</el-button>
     </template>
   </el-dialog>
+
+  <LogDrawer v-model="logOpen" :task-id="logTaskId" :task-name="logTaskName" />
 </template>
 
 <style scoped>

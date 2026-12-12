@@ -195,6 +195,8 @@ class TaskOut(BaseModel):
     delay_max: int
     plugin: dict[str, Any] = Field(default_factory=dict)
     next_run_at: datetime | None = None
+    last_run_status: str | None = None
+    last_run_at: datetime | None = None
     created_at: datetime | None = None
 
 

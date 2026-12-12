@@ -29,6 +29,7 @@ DEFAULTS: dict[str, Any] = {
     "sign_enabled": True,
     "strm_root": str(app_settings.strm_root),
     "refresh_before_scan_default": False,
+    "max_copy_mb": 0,
 }
 
 
@@ -44,19 +45,19 @@ def _encode(value: Any) -> str:
 
 
 async def load_settings(db: AsyncSession) -> dict[str, Any]:
+    """Stored values merged over defaults; always returns every known key."""
     rows = (await db.scalars(select(Setting))).all()
     values: dict[str, Any] = {}
     for row in rows:
         values[row.key] = _decode(row.value)
-    return values
+    merged = dict(DEFAULTS)
+    merged.update({key: value for key, value in values.items() if key in DEFAULTS})
+    return merged
 
 
 @router.get("")
 async def get_settings(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
-    stored = await load_settings(db)
-    merged = dict(DEFAULTS)
-    merged.update({key: value for key, value in stored.items() if key in DEFAULTS})
-    return merged
+    return await load_settings(db)
 
 
 @router.put("")

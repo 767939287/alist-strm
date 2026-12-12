@@ -14,6 +14,7 @@ const form = reactive({
   media_extensions: '',
   size_threshold_mb: 2,
   copy_extensions: '',
+  max_copy_mb: 0,
   base_url: '',
   url_encode: true,
   sign_enabled: true,
@@ -48,6 +49,7 @@ async function save() {
       media_extensions: form.media_extensions,
       size_threshold_mb: Number(form.size_threshold_mb),
       copy_extensions: form.copy_extensions,
+      max_copy_mb: Number(form.max_copy_mb),
       base_url: form.base_url.trim(),
       url_encode: form.url_encode,
       sign_enabled: form.sign_enabled,
@@ -93,6 +95,14 @@ onMounted(load)
           <el-form-item label="复制到本地的文件后缀">
             <el-input v-model="form.copy_extensions" placeholder="nfo,jpg,png,ass,srt" />
             <div class="hint">多个后缀用逗号分隔，这些文件将直接复制（下载）到生成目录</div>
+          </el-form-item>
+
+          <el-form-item label="复制文件大小上限">
+            <div class="inline-row">
+              <el-input-number v-model="form.max_copy_mb" :min="0" :max="102400" controls-position="right" />
+              <span class="inline-label">MB（0 = 不限）</span>
+            </div>
+            <div class="hint">防止误把超大文件当元数据复制；仅影响 nfo/图片/字幕等副本</div>
           </el-form-item>
         </el-form>
 

@@ -20,6 +20,7 @@ os.environ.update(
     AS_SETUP_TOKEN="test-setup-token",
     AS_ADMIN_USERNAME="",
     AS_ADMIN_PASSWORD="",
+    AS_ENABLE_SCHEDULER="false",
 )
 
 from fastapi.testclient import TestClient  # noqa: E402
