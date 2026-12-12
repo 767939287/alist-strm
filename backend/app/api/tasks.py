@@ -72,6 +72,13 @@ async def _ensure_unique_name(db: AsyncSession, name: str, exclude_id: int | Non
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="任务名称已存在")
 
 
+def _resolved_output(value: str) -> str:
+    path = Path(value)
+    if not path.is_absolute():
+        path = Path(settings.strm_root) / value
+    return str(path.resolve()).casefold()
+
+
 async def _ensure_unique_local_dir(
     db: AsyncSession,
     local_name: str,
@@ -81,15 +88,12 @@ async def _ensure_unique_local_dir(
     if exclude_id is not None:
         query = query.where(Task.id != exclude_id)
     rows = (await db.execute(query)).all()
-    candidate = local_name.casefold()
+    candidate = _resolved_output(local_name)
     for _task_id, existing in rows:
-        current = (existing or "").casefold()
-        if not current:
-            continue
-        if current == candidate or current.startswith(candidate + "/") or candidate.startswith(current + "/"):
+        if existing and _resolved_output(existing) == candidate:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="输出目录与其它任务冲突（不能相同或互相包含）",
+                detail="输出目录已被其它任务占用",
             )
 
 

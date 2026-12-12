@@ -16,24 +16,40 @@ _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 
 
 def normalize_output_dir(value: str) -> str:
-    """Validate the *final* output directory (after name fallback).
+    """Normalize a user supplied output directory.
 
-    Raises ValueError with a user-readable message. Returns a normalized
-    relative path without leading/trailing slashes.
+    Absolute paths are kept as-is (``/volume1/strm/movies``, ``D:/strm``),
+    relative paths stay relative and are resolved against the STRM root by the
+    writer. ``..`` segments and control/invalid characters are still rejected.
     """
     raw = (value or "").strip()
-    if raw.startswith(("/", "\\")):
-        raise ValueError("请填写相对于生成根目录的路径")
-    raw = raw.strip("/\\")
     if not raw:
         return ""
+    if _CONTROL_CHARS.search(raw):
+        raise ValueError("输出目录包含控制字符")
 
-    segments = re.split(r"[\\/]", raw)
+    prefix = ""
+    rest = raw
+    drive = re.match(r"^([A-Za-z]:)[\\/]", rest)
+    if drive:
+        prefix = drive.group(1) + "/"
+        rest = rest[drive.end():]
+    elif rest.startswith(("//", "\\\\")):
+        prefix = "//"
+        rest = rest.lstrip("\\/")
+    elif rest.startswith(("/", "\\")):
+        prefix = "/"
+        rest = rest.lstrip("\\/")
+
+    segments = [segment for segment in re.split(r"[\\/]+", rest) if segment]
+    if not segments:
+        if prefix:
+            raise ValueError("输出目录不能是根目录")
+        return ""
+
     for segment in segments:
-        if segment in {"", ".", ".."}:
-            raise ValueError("输出目录不能包含空段、. 或 ..")
-        if _CONTROL_CHARS.search(segment):
-            raise ValueError("输出目录包含控制字符")
+        if segment in {".", ".."}:
+            raise ValueError("输出目录不能包含 . 或 ..")
         if any(ch in _INVALID_NAME_CHARS for ch in segment):
             raise ValueError("输出目录包含非法字符")
         if segment.endswith((".", " ")):
@@ -41,7 +57,7 @@ def normalize_output_dir(value: str) -> str:
         if len(segment.encode("utf-8")) > 120:
             raise ValueError("输出目录的单个目录名过长")
 
-    normalized = "/".join(segments)
+    normalized = prefix + "/".join(segments)
     if len(normalized.encode("utf-8")) > 255:
         raise ValueError("输出目录过长")
     return normalized

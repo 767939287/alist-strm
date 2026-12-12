@@ -204,9 +204,36 @@ def test_task_custom_output_dir(storage, admin):
             "local_name": "剧集/动漫/第二季",
         },
     )
-    assert nested.status_code == 409
+    assert nested.status_code == 201
 
-    for bad in ("../escape", "/etc/strm", "..", "a\x00b", "a<b"):
+    absolute = admin.post(
+        "/api/tasks",
+        json={
+            "name": "absolute",
+            "storage_id": storage["id"],
+            "remote_path": "/x",
+            "local_name": "/volume1/media/strm/电影",
+        },
+    )
+    assert absolute.status_code == 201
+    assert absolute.json()["local_name"] == "/volume1/media/strm/电影"
+
+    windows = admin.post(
+        "/api/tasks",
+        json={
+            "name": "windows",
+            "storage_id": storage["id"],
+            "remote_path": "/x",
+            "local_name": "D:/strm/电影",
+        },
+    )
+    assert windows.status_code == 201
+    assert windows.json()["local_name"] == "D:/strm/电影"
+
+    for task_id in (nested.json()["id"], absolute.json()["id"], windows.json()["id"]):
+        assert admin.delete(f"/api/tasks/{task_id}").status_code == 200
+
+    for bad in ("../escape", "..", "a\x00b", "a<b", "/", "C:/"):
         response = admin.post(
             "/api/tasks",
             json={

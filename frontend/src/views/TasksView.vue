@@ -57,6 +57,8 @@ const dialogTitle = computed(() => (editingId.value ? '编辑任务' : '添加�
 const strmPreview = computed(() => {
   const base = strmRoot.value.replace(/\/+$/, '')
   const folder = form.local_name.trim() || form.name.trim() || '任务名'
+  // Absolute paths are used as-is; relative ones hang off the STRM root.
+  if (/^([A-Za-z]:[\\/]|[\\/])/.test(folder)) return folder
   return `${base}/${folder}`
 })
 
@@ -276,8 +278,12 @@ onMounted(load)
       </el-form-item>
 
       <el-form-item label="输出目录（本地）">
-        <el-input v-model="form.local_name" placeholder="留空则使用任务名称，例如 电影/4K" maxlength="255" />
-        <div class="hint">相对于生成根目录，支持多级目录；不能填绝对路径或包含 ..</div>
+        <el-input
+          v-model="form.local_name"
+          placeholder="例如 /volume1/media/strm/电影 或 电影/4K；留空则使用任务名称"
+          maxlength="255"
+        />
+        <div class="hint">相对路径会挂到生成根目录下；绝对路径按填写值直接使用（仅拦截 ..、控制字符与非法字符）</div>
       </el-form-item>
 
       <el-form-item label="使用存储">
