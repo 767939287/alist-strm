@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.api import auth, config as config_api, health, plugins, resolver, settings as settings_api, storages, tasks, webhook
+from app.api import auth, config as config_api, health, plugins, resolver, settings as settings_api, storages, system as system_api, tasks, webhook
 from app.core.config import BACKEND_DIR, settings
 from app.core.db import SessionLocal, engine
 from app.core.logging import setup_logging
@@ -142,6 +142,7 @@ def create_app() -> FastAPI:
     app.include_router(resolver.router)
     app.include_router(webhook.router)
     app.include_router(config_api.router)
+    app.include_router(system_api.router)
 
     if settings.frontend_dist.is_dir():
         app.mount("/", StaticFiles(directory=str(settings.frontend_dist), html=True), name="frontend")

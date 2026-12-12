@@ -145,11 +145,12 @@ onBeforeUnmount(stop)
 </script>
 
 <template>
-  <el-drawer
+  <el-dialog
     v-model="visible"
     :title="`任务日志${taskName ? ' - ' + taskName : ''}`"
-    size="62%"
-    class="log-drawer"
+    width="74%"
+    top="6vh"
+    class="log-dialog"
     destroy-on-close
   >
     <div class="log-toolbar">
@@ -196,7 +197,7 @@ onBeforeUnmount(stop)
         已暂停，{{ buffer.length }} 条新日志等待恢复
       </div>
     </div>
-  </el-drawer>
+  </el-dialog>
 </template>
 
 <style scoped>
@@ -233,8 +234,7 @@ onBeforeUnmount(stop)
 }
 
 .log-view {
-  flex: 1;
-  min-height: 0;
+  height: 58vh;
   margin-top: 12px;
   padding: 12px 14px;
   overflow-y: auto;

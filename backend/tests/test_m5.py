@@ -121,3 +121,27 @@ def test_migrate_old_database(client, tmp_path):
     finally:
         new.close()
     assert upgraded.startswith("$2")
+
+
+def test_system_logs_tail_and_download(admin):
+    from app.core.config import settings as app_settings
+
+    path = app_settings.log_dir / "app.log"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("line-1\nline-2\n", encoding="utf-8")
+
+    first = admin.get("/api/system/logs")
+    assert first.status_code == 200
+    payload = first.json()
+    assert "line-1" in payload["lines"]
+    assert payload["offset"] > 0
+
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write("line-3\n")
+    second = admin.get("/api/system/logs", params={"after": payload["offset"]})
+    assert second.status_code == 200
+    assert any("line-3" in line for line in second.json()["lines"])
+
+    download = admin.get("/api/system/logs/download")
+    assert download.status_code == 200
+    assert "line-1" in download.text

@@ -31,7 +31,7 @@ def _wait_for_run(client, task_id: int, timeout: float = 15.0) -> dict:
 def _create_local_storage(admin, root: Path) -> dict:
     response = admin.post(
         "/api/storages",
-        json={"name": "本地", "driver": "local", "config": {"root": str(root)}},
+        json={"name": f"本地-{root.name}", "driver": "local", "config": {"root": str(root)}},
     )
     assert response.status_code == 201, response.text
     return response.json()
@@ -298,3 +298,50 @@ def test_engine_plugins(admin, tmp_path):
     assert not (out / "广告.mp4.strm").exists()
     assert "replaced" in (out / "movie.mp4.strm").read_text(encoding="utf-8")
     assert (out / "poster.jpg").exists()
+
+
+def test_sync_keep_nfo_controls_sidecars(admin, tmp_path):
+    source = tmp_path / "keep-src"
+    source.mkdir()
+    video = source / "movie.mp4"
+    video.write_bytes(b"0" * (3 * 1024 * 1024))
+    sidecar = source / "movie.nfo"
+    sidecar.write_text("<movie/>", encoding="utf-8")
+
+    storage = _create_local_storage(admin, source)
+    task = _create_task(admin, storage["id"], "keep-off", name="keep-off", mode="sync", keep_nfo=False)
+    assert admin.post(f"/api/tasks/{task['id']}/run").status_code == 202
+    run = _wait_for_run(admin, task["id"])
+    assert run["status"] == "success", run
+
+    out = Path(settings.strm_root) / "keep-off"
+    assert (out / "movie.strm").exists()
+    assert (out / "movie.nfo").exists()
+
+    video.unlink()
+    sidecar.unlink()
+    assert admin.post(f"/api/tasks/{task['id']}/run").status_code == 202
+    run = _wait_for_run(admin, task["id"])
+    assert run["status"] == "success", run
+    assert run["stats"]["sidecars_deleted"] == 1
+    assert not (out / "movie.strm").exists()
+    assert not (out / "movie.nfo").exists()
+
+    # keep_nfo=True keeps the scraped metadata file.
+    source2 = tmp_path / "keep-src2"
+    source2.mkdir()
+    (source2 / "ep.mp4").write_bytes(b"0" * (3 * 1024 * 1024))
+    (source2 / "ep.nfo").write_text("<movie/>", encoding="utf-8")
+    storage2 = _create_local_storage(admin, source2)
+    task2 = _create_task(admin, storage2["id"], "keep-on", name="keep-on", mode="sync", keep_nfo=True)
+    assert admin.post(f"/api/tasks/{task2['id']}/run").status_code == 202
+    assert _wait_for_run(admin, task2["id"])["status"] == "success"
+
+    (source2 / "ep.mp4").unlink()
+    (source2 / "ep.nfo").unlink()
+    assert admin.post(f"/api/tasks/{task2['id']}/run").status_code == 202
+    run2 = _wait_for_run(admin, task2["id"])
+    assert run2["status"] == "success", run2
+    out2 = Path(settings.strm_root) / "keep-on"
+    assert not (out2 / "ep.strm").exists()
+    assert (out2 / "ep.nfo").exists()

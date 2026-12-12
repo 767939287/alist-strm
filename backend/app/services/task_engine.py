@@ -304,6 +304,7 @@ class TaskEngine:
             "copied": 0,
             "copy_skipped": 0,
             "deleted": 0,
+            "sidecars_deleted": 0,
             "skipped_dirs": 0,
             "errors": 0,
         }
@@ -439,6 +440,8 @@ class TaskEngine:
                         strm_file.unlink()
                         stats["deleted"] += 1
                         run_log.info(f"删除失效 STRM: {strm_file}")
+                        if not task.keep_nfo:
+                            stats["sidecars_deleted"] += self._delete_sidecars(strm_file, copy_exts)
                     except OSError as exc:
                         stats["errors"] += 1
                         run_log.warning(f"删除失败 {strm_file}: {exc}")
@@ -456,6 +459,29 @@ class TaskEngine:
                 path = Path(settings.strm_root) / path
             roots.append(path.resolve())
         return roots
+
+    def _delete_sidecars(self, strm_file: Path, copy_exts: set[str]) -> int:
+        """Remove nfo/poster/subtitle files that belong to a deleted STRM.
+
+        Only called when ``keep_nfo`` is disabled; the caller wants the local
+        directory to follow the remote tree.
+        """
+        stem = strm_file.stem
+        removed = 0
+        for suffix in copy_exts:
+            for candidate in (
+                strm_file.with_name(f"{stem}.{suffix}"),
+                strm_file.with_name(f"{stem}-thumb.{suffix}"),
+                strm_file.with_name(f"{stem}-poster.{suffix}"),
+                strm_file.with_name(f"{stem}-fanart.{suffix}"),
+            ):
+                if candidate.exists() and candidate.is_file():
+                    try:
+                        candidate.unlink()
+                        removed += 1
+                    except OSError:
+                        pass
+        return removed
 
     @staticmethod
     def _output_root(task: Task) -> Path:

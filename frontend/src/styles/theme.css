@@ -268,10 +268,7 @@ html.dark .login-card {
   padding: 10px 0;
 }
 
-/* Log drawer fills the viewport height so the console scrolls internally. */
-.log-drawer .el-drawer__body {
-  display: flex;
-  flex-direction: column;
-  padding-top: 8px;
-  overflow: hidden;
+/* SmartStrm-style log dialog: dark console, no footer. */
+.log-dialog .el-dialog__body {
+  padding: 0 16px 16px;
 }

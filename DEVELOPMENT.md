@@ -77,9 +77,11 @@ docker compose -f docker/docker-compose.yml up -d --build
 
 - OpenList 令牌：后台「设置 → 其他 → 令牌」，填写后原样放入 `Authorization`（不要加 Bearer）。
 - 每个任务的「生成前刷新 OpenList 目录」默认关；开启后会对遍历到的每个目录发 `refresh=true`。
+- 同步模式 + 关闭「保留本地刮削的文件」时，会连带删除失效 STRM 对应的 nfo/图片/字幕（含 -thumb/-poster/-fanart 变体）；开启时只删 .strm。
 - STRM 内容：配置了「基础地址」且开启签名时写入 `{base}/s/{storage}/{path}?sign=...`，播放时 302；否则写存储直链。
 - 输出目录可填相对路径（挂到生成根目录）或绝对路径。
-- 实时日志：任务操作列的文档图标打开抽屉；SSE 断线会自动重连。
+- 实时日志：任务操作列的文档图标打开弹窗（SmartStrm 式深色控制台）；SSE 断线会自动重连。
+- 系统日志：左侧「系统日志」查看 app.log，2s 自动刷新、级别/关键词过滤、下载与复制。
 - 失效校验/域名替换：任务操作列的扳手图标。
 - 插件：UI 暂缓；后端仍会读取 plugin 表与任务 `plugin_json`（可通过 API 或 config.yaml 配置），后续再挂界面。
 - Webhook：「系统设置 → Webhook」复制地址；支持 `{"task":"tv"}`、`{"strmtask":"tv,movie"}`、Emby 删除事件（仅清理本地 .strm）。

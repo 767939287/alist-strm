@@ -3,6 +3,7 @@ import { onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Coin,
+  Document,
   FolderOpened,
   List,
   MagicStick,
@@ -22,6 +23,7 @@ const nav = [
   { to: '/tasks', label: '任务管理', icon: List },
   { to: '/storages', label: '存储管理', icon: Coin },
   { to: '/browser', label: '存储浏览', icon: FolderOpened },
+  { to: '/logs', label: '系统日志', icon: Document },
   { to: '/settings', label: '系统设置', icon: Setting },
 ]
 
