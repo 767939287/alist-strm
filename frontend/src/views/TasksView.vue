@@ -275,11 +275,22 @@ function cronText(cron: string) {
   return cron?.trim() ? cron : '未设置'
 }
 
-function nextRunText(value: string | null) {
-  if (!value) return '未设置'
+function parseServerDate(value: string) {
   // SQLite stores naive UTC strings; make the timezone explicit.
   const normalized = /Z$|[+-]\d\d:\d\d$/.test(value) ? value : `${value}Z`
-  return new Date(normalized).toLocaleString()
+  return new Date(normalized)
+}
+
+function fullNextRun(value: string | null) {
+  if (!value) return '未设置'
+  return parseServerDate(value).toLocaleString()
+}
+
+function nextRunText(value: string | null) {
+  if (!value) return '未设置'
+  const date = parseServerDate(value)
+  const pad = (part: number) => String(part).padStart(2, '0')
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
 onMounted(() => {
@@ -311,37 +322,32 @@ onBeforeUnmount(() => {
     </div>
 
     <el-table v-loading="loading" :data="tasks" style="width: 100%">
-      <el-table-column prop="name" label="任务名" min-width="130">
+      <el-table-column prop="name" label="任务名" min-width="160">
         <template #default="{ row }">
-          <span class="task-name">{{ row.name }}</span>
-          <el-tag v-if="!row.enabled" size="small" type="info" style="margin-left: 6px">停用</el-tag>
+          <div class="task-name">{{ row.name }}</div>
+          <div class="task-sub" :title="row.local_name">{{ row.local_name || row.name }}</div>
         </template>
       </el-table-column>
-      <el-table-column label="输出目录" min-width="150">
-        <template #default="{ row }">
-          <span class="muted">{{ row.local_name || row.name }}</span>
-        </template>
-      </el-table-column>
-      <el-table-column prop="storage_name" label="存储" min-width="110" />
-      <el-table-column prop="remote_path" label="扫描路径" min-width="200" show-overflow-tooltip />
-      <el-table-column label="定时" min-width="120">
+      <el-table-column prop="storage_name" label="存储" min-width="100" />
+      <el-table-column prop="remote_path" label="扫描路径" min-width="180" show-overflow-tooltip />
+      <el-table-column label="定时" width="110">
         <template #default="{ row }">
           <span :class="{ muted: !row.cron }">{{ cronText(row.cron) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="下次运行" min-width="150">
+      <el-table-column label="下次运行" width="140">
         <template #default="{ row }">
-          <span class="muted">{{ nextRunText(row.next_run_at) }}</span>
+          <span class="muted" :title="fullNextRun(row.next_run_at)">{{ nextRunText(row.next_run_at) }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="状态" width="110">
+      <el-table-column label="状态" width="100">
         <template #default="{ row }">
           <el-tag size="small" effect="plain" :type="statusType(row.last_run_status)">
             {{ statusText(row.last_run_status) }}
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="280" align="center">
+      <el-table-column label="操作" width="260" align="center">
         <template #default="{ row }">
           <el-button circle plain type="primary" size="small" title="运行" :disabled="isRunning(row)" @click="runTask(row)">
             <el-icon><VideoPlay /></el-icon>
@@ -488,6 +494,16 @@ onBeforeUnmount(() => {
 <style scoped>
 .task-name {
   font-weight: 500;
+  line-height: 1.5;
+}
+
+.task-sub {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .switch-row {
