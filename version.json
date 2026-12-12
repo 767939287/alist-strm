@@ -1,12 +1,12 @@
 {
     "stable": {
-        "version": "0.2.0",
+        "version": "0.2.1",
         "release_date": "2026-12-12",
         "download_url": "https://github.com/767939287/alist-strm/releases/latest",
-        "changelog": "重写版首个发布：FastAPI + Vue3、OpenList/WebDAV、任务引擎、实时日志、插件、Webhook、配置导入导出。"
+        "changelog": "v0.2.1：容器入口自动修复 /config 权限，新增 alist-strm Docker CLI。"
     },
     "beta": {
-        "version": "0.2.0",
+        "version": "0.2.1",
         "release_date": "2026-12-12",
         "download_url": "https://github.com/767939287/alist-strm/releases/latest",
         "changelog": "同 stable。"

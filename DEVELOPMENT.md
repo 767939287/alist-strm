@@ -50,6 +50,28 @@ pnpm build      # vue-tsc 类型检查 + 产物到 frontend/dist
 
 ## Docker
 
+### Docker CLI（推荐）
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/767939287/alist-strm/rewrite/docker/alist-strm -o /usr/local/bin/alist-strm
+chmod +x /usr/local/bin/alist-strm
+
+PORT=5000 \
+ADMIN_USERNAME=admin ADMIN_PASSWORD=change-me \
+alist-strm install
+
+alist-strm status
+alist-strm logs
+alist-strm update
+alist-strm uninstall --purge
+```
+
+数据默认在 `$PWD/alist-strm/{config,strm,logs}`，参数会写入 `config/cli.env`。
+宿主机目录是 root 的也没关系：容器入口会先 chown 到 `PUID:PGID`（默认 1000:1000）再降权运行。
+如果目录需要保持 root 所有，可传 `PUID=0 PGID=0`（容器内以 root 运行）。
+
+### docker compose
+
 ```bash
 docker compose -f docker/docker-compose.yml up -d --build
 # 访问 http://<host>:5088

@@ -28,11 +28,15 @@ RUN pip install --no-cache-dir -i ${PIP_INDEX_URL} \
     -c /app/backend/constraints.txt \
     /app/backend
 
-RUN useradd --create-home --uid 1000 app \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends gosu \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 1000 app \
     && mkdir -p /config /strm /logs \
     && chown -R app:app /config /strm /logs /app
 
-USER app
+COPY docker/entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
 
 ENV AS_DATA_DIR=/config \
     AS_STRM_ROOT=/strm \
@@ -45,7 +49,11 @@ WORKDIR /app/backend
 
 EXPOSE 5000
 
+ENV PUID=1000 \
+    PGID=1000
+
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:5000/api/health')"
 
+ENTRYPOINT ["/entrypoint.sh"]
 CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-5000}"]

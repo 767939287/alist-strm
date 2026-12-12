@@ -1,0 +1,270 @@
+#!/usr/bin/env bash
+# alist-strm Docker CLI — 一键安装/启停/更新，不依赖 docker compose
+set -euo pipefail
+
+NAME="${NAME:-alist-strm}"
+IMAGE="${IMAGE:-ghcr.io/767939287/alist-strm:latest}"
+PORT="${PORT:-5000}"
+BASE_DIR="${BASE_DIR:-$PWD/alist-strm}"
+CONFIG_DIR="${CONFIG_DIR:-$BASE_DIR/config}"
+STRM_DIR="${STRM_DIR:-$BASE_DIR/strm}"
+LOGS_DIR="${LOGS_DIR:-$BASE_DIR/logs}"
+TZ="${TZ:-Asia/Shanghai}"
+PUID="${PUID:-1000}"
+PGID="${PGID:-1000}"
+ENV_FILE="$CONFIG_DIR/cli.env"
+
+if [ -f "$ENV_FILE" ]; then
+    # shellcheck disable=SC1090
+    set -a
+    . "$ENV_FILE"
+    set +a
+fi
+
+NAME="${NAME:-alist-strm}"
+IMAGE="${IMAGE:-ghcr.io/767939287/alist-strm:latest}"
+PORT="${PORT:-5000}"
+BASE_DIR="${BASE_DIR:-$PWD/alist-strm}"
+CONFIG_DIR="${CONFIG_DIR:-$BASE_DIR/config}"
+STRM_DIR="${STRM_DIR:-$BASE_DIR/strm}"
+LOGS_DIR="${LOGS_DIR:-$BASE_DIR/logs}"
+TZ="${TZ:-Asia/Shanghai}"
+PUID="${PUID:-1000}"
+PGID="${PGID:-1000}"
+
+info() { printf '\033[36m[alist-strm]\033[0m %s\n' "$*"; }
+warn() { printf '\033[33m[alist-strm]\033[0m %s\n' "$*" >&2; }
+die() { printf '\033[31m[alist-strm]\033[0m %s\n' "$*" >&2; exit 1; }
+
+need_docker() {
+    command -v docker >/dev/null 2>&1 || die "未找到 docker 命令"
+    docker info >/dev/null 2>&1 || die "无法连接 Docker daemon"
+}
+
+exists() {
+    docker inspect "$NAME" >/dev/null 2>&1
+}
+
+save_env() {
+    umask 077
+    mkdir -p "$CONFIG_DIR"
+    {
+        printf 'NAME=%q\n' "$NAME"
+        printf 'IMAGE=%q\n' "$IMAGE"
+        printf 'PORT=%q\n' "$PORT"
+        printf 'BASE_DIR=%q\n' "$BASE_DIR"
+        printf 'CONFIG_DIR=%q\n' "$CONFIG_DIR"
+        printf 'STRM_DIR=%q\n' "$STRM_DIR"
+        printf 'LOGS_DIR=%q\n' "$LOGS_DIR"
+        printf 'TZ=%q\n' "$TZ"
+        printf 'PUID=%q\n' "$PUID"
+        printf 'PGID=%q\n' "$PGID"
+        [ -n "${ADMIN_USERNAME:-}" ] && printf 'ADMIN_USERNAME=%q\n' "$ADMIN_USERNAME"
+        [ -n "${ADMIN_PASSWORD:-}" ] && printf 'ADMIN_PASSWORD=%q\n' "$ADMIN_PASSWORD"
+        [ -n "${SETUP_TOKEN:-}" ] && printf 'SETUP_TOKEN=%q\n' "$SETUP_TOKEN"
+    } > "$ENV_FILE"
+    chmod 600 "$ENV_FILE"
+}
+
+run_container() {
+    mkdir -p "$CONFIG_DIR" "$STRM_DIR" "$LOGS_DIR"
+
+    local args=(
+        run -d
+        --name "$NAME"
+        --restart unless-stopped
+        -p "${PORT}:5000"
+        -e "TZ=${TZ}"
+        -e "PUID=${PUID}"
+        -e "PGID=${PGID}"
+        -v "${CONFIG_DIR}:/config"
+        -v "${STRM_DIR}:/strm"
+        -v "${LOGS_DIR}:/logs"
+    )
+    [ -n "${ADMIN_USERNAME:-}" ] && args+=(-e "AS_ADMIN_USERNAME=${ADMIN_USERNAME}")
+    [ -n "${ADMIN_PASSWORD:-}" ] && args+=(-e "AS_ADMIN_PASSWORD=${ADMIN_PASSWORD}")
+    [ -n "${SETUP_TOKEN:-}" ] && args+=(-e "AS_SETUP_TOKEN=${SETUP_TOKEN}")
+
+    info "启动容器 $NAME（镜像 $IMAGE）"
+    docker "${args[@]}" "$IMAGE" >/dev/null
+}
+
+wait_health() {
+    local i status
+    for i in $(seq 1 30); do
+        status=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$NAME" 2>/dev/null || true)
+        case "$status" in
+            healthy|running) break ;;
+            exited|dead) warn "容器已退出，最近日志："; docker logs --tail 40 "$NAME" >&2 || true; return 1 ;;
+        esac
+        sleep 2
+    done
+}
+
+print_access() {
+    local ip
+    ip=$(hostname -I 2>/dev/null | awk '{print $1}')
+    info "管理地址: http://${ip:-127.0.0.1}:${PORT}"
+    info "配置目录: $CONFIG_DIR"
+    info "STRM 目录: $STRM_DIR"
+    if [ -z "${ADMIN_USERNAME:-}" ]; then
+        info "未设置管理员：首次访问看启动日志里的「首次初始化令牌」"
+        info "  docker logs $NAME 2>&1 | grep 初始化令牌"
+    fi
+}
+
+cmd_install() {
+    need_docker
+    if exists; then
+        die "容器 $NAME 已存在，请用 '$0 update' 或 '$0 uninstall'"
+    fi
+    save_env
+    run_container
+    wait_health || exit 1
+    print_access
+}
+
+cmd_start() {
+    need_docker
+    exists || die "容器 $NAME 不存在，请先 '$0 install'"
+    docker start "$NAME" >/dev/null
+    wait_health || true
+    info "已启动 $NAME"
+}
+
+cmd_stop() {
+    need_docker
+    exists || die "容器 $NAME 不存在"
+    docker stop "$NAME" >/dev/null
+    info "已停止 $NAME"
+}
+
+cmd_restart() {
+    need_docker
+    exists || die "容器 $NAME 不存在"
+    docker restart "$NAME" >/dev/null
+    wait_health || true
+    info "已重启 $NAME"
+}
+
+cmd_status() {
+    need_docker
+    if ! exists; then
+        warn "容器 $NAME 不存在"
+        return 1
+    fi
+    docker inspect -f '状态: {{.State.Status}}  健康: {{if .State.Health}}{{.State.Health.Status}}{{else}}-{{end}}  启动: {{.State.StartedAt}}' "$NAME"
+    docker port "$NAME" 2>/dev/null || true
+    echo "镜像: $(docker inspect -f '{{.Config.Image}}' "$NAME")"
+    echo "配置: $CONFIG_DIR"
+    echo "STRM: $STRM_DIR"
+    echo "日志: $LOGS_DIR"
+}
+
+cmd_logs() {
+    need_docker
+    exists || die "容器 $NAME 不存在"
+    docker logs --tail 200 -f "$NAME"
+}
+
+cmd_update() {
+    need_docker
+    info "拉取镜像 $IMAGE"
+    docker pull "$IMAGE"
+    if exists; then
+        docker rm -f "$NAME" >/dev/null
+    fi
+    save_env
+    run_container
+    wait_health || exit 1
+    print_access
+}
+
+cmd_pull() {
+    need_docker
+    docker pull "$IMAGE"
+}
+
+cmd_shell() {
+    need_docker
+    exists || die "容器 $NAME 不存在"
+    docker exec -it "$NAME" sh
+}
+
+cmd_uninstall() {
+    need_docker
+    local purge=0 yes=0
+    for arg in "$@"; do
+        case "$arg" in
+            --purge) purge=1 ;;
+            --yes|-y) yes=1 ;;
+            *) die "未知参数: $arg" ;;
+        esac
+    done
+    if exists; then
+        docker rm -f "$NAME" >/dev/null
+        info "已删除容器 $NAME"
+    else
+        warn "容器 $NAME 不存在"
+    fi
+    if [ "$purge" = 1 ]; then
+        if [ "$yes" != 1 ]; then
+            printf '确认删除 %s、%s、%s？[y/N] ' "$CONFIG_DIR" "$STRM_DIR" "$LOGS_DIR"
+            read -r answer
+            [ "$answer" = "y" ] || [ "$answer" = "Y" ] || { info "已取消清理目录"; return 0; }
+        fi
+        rm -rf "$CONFIG_DIR" "$STRM_DIR" "$LOGS_DIR"
+        info "已清理数据目录"
+    fi
+}
+
+usage() {
+    cat <<EOF
+alist-strm Docker CLI
+
+用法: $0 <命令> [参数]
+
+  install                创建并启动容器（写入 cli.env）
+  start | stop | restart 启停容器
+  status                 查看状态/端口/目录
+  logs                   跟随日志
+  update                 拉取最新镜像并重建容器
+  pull                   只拉取镜像
+  shell                  进入容器 shell
+  uninstall [--purge]    删除容器；--purge 同时删数据目录（可加 -y）
+
+环境变量:
+  NAME=alist-strm           容器名
+  IMAGE=ghcr.io/...:latest  镜像
+  PORT=5000                 宿主机端口
+  BASE_DIR=\$PWD/alist-strm  数据根目录
+  CONFIG_DIR/STRM_DIR/LOGS_DIR  分别覆盖
+  TZ=Asia/Shanghai
+  PUID=1000 PGID=1000       容器内运行用户（入口会 chown 挂载目录）
+  ADMIN_USERNAME/ADMIN_PASSWORD  首次启动自动建管理员
+  SETUP_TOKEN               首次初始化令牌
+
+示例:
+  PORT=15000 ADMIN_USERNAME=admin ADMIN_PASSWORD=secret $0 install
+  $0 update
+  $0 logs
+  $0 uninstall --purge
+
+配置会保存在 \$CONFIG_DIR/cli.env，后续命令自动复用。
+EOF
+}
+
+case "${1:-help}" in
+    install) cmd_install ;;
+    start) cmd_start ;;
+    stop) cmd_stop ;;
+    restart) cmd_restart ;;
+    status) cmd_status ;;
+    logs) cmd_logs ;;
+    update) cmd_update ;;
+    pull) cmd_pull ;;
+    shell) cmd_shell ;;
+    uninstall) shift; cmd_uninstall "$@" ;;
+    help|-h|--help) usage ;;
+    *) usage; exit 1 ;;
+esac

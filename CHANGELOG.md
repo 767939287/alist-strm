@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.1（2026-12-12）
+
+- 修复容器以 uid 1000 运行、宿主机 `/config` 为 root 时无法写 `secret.key`/数据库的问题。
+- 新增容器入口：启动时按 `PUID`/`PGID`（默认 1000）修正 `/config`、`/strm`、`/logs` 属主，再降权运行。
+- 新增 `docker/alist-strm` CLI：install/start/stop/restart/status/logs/update/uninstall。
+
 ## v0.2.0（2026-12-12）
 
 重写版首个发布：FastAPI + Vue 3，替代原 Flask + jQuery 版本。
