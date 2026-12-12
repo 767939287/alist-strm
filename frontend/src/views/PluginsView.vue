@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { MagicStick, SetUp } from '@element-plus/icons-vue'
 import { api, errorMessage } from '../api'
+import { PLUGIN_FIELDS, defaultConfig, pluginSummary } from '../plugin-schema'
 
 interface PluginItem {
   key: string
@@ -19,9 +20,14 @@ const loading = ref(false)
 const dialogVisible = ref(false)
 const editingKey = ref('')
 const editingName = ref('')
-const configText = ref('{}')
+const editingDesc = ref('')
 const enabled = ref(false)
+const config = reactive<Record<string, any>>({})
+const extraJson = ref('{}')
 const saving = ref(false)
+
+const fields = computed(() => PLUGIN_FIELDS[editingKey.value] || [])
+const hasSchema = computed(() => editingKey.value in PLUGIN_FIELDS)
 
 async function load() {
   loading.value = true
@@ -38,22 +44,40 @@ async function load() {
 function openSettings(item: PluginItem) {
   editingKey.value = item.key
   editingName.value = item.name
+  editingDesc.value = item.description
   enabled.value = item.enabled
-  configText.value = JSON.stringify(item.config || {}, null, 2)
+  Object.keys(config).forEach((key) => delete config[key])
+  Object.assign(config, defaultConfig(item.key), item.config || {})
+  extraJson.value = JSON.stringify(item.config || {}, null, 2)
   dialogVisible.value = true
 }
 
 async function saveSettings() {
-  let parsed: Record<string, unknown>
-  try {
-    parsed = JSON.parse(configText.value || '{}')
-  } catch {
-    ElMessage.error('配置不是合法 JSON')
-    return
+  let payload: Record<string, any>
+  if (hasSchema.value) {
+    payload = {}
+    for (const field of fields.value) {
+      const value = config[field.key]
+      if (field.type === 'number') {
+        if (value !== undefined && value !== null && value !== '') payload[field.key] = Number(value)
+      } else if (field.type === 'switch') {
+        payload[field.key] = Boolean(value)
+      } else if (value !== undefined && value !== null) {
+        payload[field.key] = value
+      }
+    }
+  } else {
+    try {
+      payload = JSON.parse(extraJson.value || '{}')
+    } catch {
+      ElMessage.error('配置不是合法 JSON')
+      return
+    }
   }
+
   saving.value = true
   try {
-    await api.put(`/plugins/${editingKey.value}`, { enabled: enabled.value, config: parsed })
+    await api.put(`/plugins/${editingKey.value}`, { enabled: enabled.value, config: payload })
     ElMessage.success('插件配置已保存')
     dialogVisible.value = false
     await load()
@@ -64,11 +88,11 @@ async function saveSettings() {
   }
 }
 
-async function toggle(item: PluginItem, enabledValue: boolean) {
+async function toggle(item: PluginItem, value: boolean) {
   try {
-    await api.put(`/plugins/${item.key}`, { enabled: enabledValue, config: item.config || {} })
-    item.enabled = enabledValue
-    ElMessage.success(enabledValue ? `已启用 ${item.name}` : `已停用 ${item.name}`)
+    await api.put(`/plugins/${item.key}`, { enabled: value, config: item.config || {} })
+    item.enabled = value
+    ElMessage.success(value ? `已启用 ${item.name}` : `已停用 ${item.name}`)
   } catch (error) {
     ElMessage.error(errorMessage(error))
     await load()
@@ -83,7 +107,7 @@ onMounted(load)
     <div class="page-head">
       <div>
         <h2 class="page-title">插件管理</h2>
-        <div class="hint">此处总开关作用于全局，也可在任务中单独配置</div>
+        <div class="hint">全局开关；任务编辑里可对单个任务覆盖（任务插件按钮）</div>
       </div>
     </div>
 
@@ -98,6 +122,7 @@ onMounted(load)
           <el-switch :model-value="item.enabled" @change="(value) => toggle(item, Boolean(value))" />
         </header>
         <p class="plugin-desc">{{ item.description }}</p>
+        <div class="plugin-summary">{{ pluginSummary(item.key, item.config) }}</div>
         <footer class="plugin-foot">
           <el-button size="small" plain @click="openSettings(item)">
             <el-icon style="margin-right: 4px"><SetUp /></el-icon>
@@ -109,22 +134,46 @@ onMounted(load)
   </section>
 
   <el-dialog v-model="dialogVisible" :title="`插件设置 - ${editingName}`" width="620px" destroy-on-close>
-    <div class="info-banner">
-      配置以 JSON 保存，常用的键会在下方提示；任务级覆盖可在「编辑任务 → 任务插件配置」里填写。
-    </div>
+    <div class="info-banner">{{ editingDesc }}</div>
+
     <el-form label-position="top">
       <el-form-item label="启用">
         <el-switch v-model="enabled" />
       </el-form-item>
-      <el-form-item label="配置 JSON">
-        <el-input v-model="configText" type="textarea" :rows="10" spellcheck="false" />
+
+      <template v-if="hasSchema">
+        <el-form-item v-for="field in fields" :key="field.key" :label="field.label">
+          <el-input
+            v-if="field.type === 'text'"
+            v-model="config[field.key]"
+            :placeholder="field.placeholder"
+          />
+          <el-input
+            v-else-if="field.type === 'textarea'"
+            v-model="config[field.key]"
+            type="textarea"
+            :rows="4"
+            :placeholder="field.placeholder"
+          />
+          <el-input-number
+            v-else-if="field.type === 'number'"
+            v-model="config[field.key]"
+            controls-position="right"
+            :min="0"
+          />
+          <el-switch v-else-if="field.type === 'switch'" v-model="config[field.key]" />
+          <el-select v-else-if="field.type === 'select'" v-model="config[field.key]" style="width: 100%">
+            <el-option v-for="option in field.options" :key="option.value" :label="option.label" :value="option.value" />
+          </el-select>
+          <div v-if="field.hint" class="hint">{{ field.hint }}</div>
+        </el-form-item>
+      </template>
+
+      <el-form-item v-else label="配置 JSON">
+        <el-input v-model="extraJson" type="textarea" :rows="8" spellcheck="false" />
       </el-form-item>
-      <div class="hint">
-        常用键：content_replace = {find, replace}；keyword_filter = {keywords, mode, regex}；
-        custom_name = {template}；scan_filter = {media_extensions, copy_extensions, size_threshold_mb}；
-        request_delay = {min, max}。
-      </div>
     </el-form>
+
     <template #footer>
       <el-button @click="dialogVisible = false">取消</el-button>
       <el-button type="primary" :loading="saving" @click="saveSettings">保存</el-button>
@@ -142,7 +191,7 @@ onMounted(load)
 .plugin-card {
   display: flex;
   flex-direction: column;
-  min-height: 180px;
+  min-height: 190px;
   padding: 18px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -170,10 +219,17 @@ onMounted(load)
 
 .plugin-desc {
   flex: 1;
-  margin: 14px 0;
+  margin: 12px 0 8px;
   color: var(--muted);
   font-size: 13px;
   line-height: 1.7;
+}
+
+.plugin-summary {
+  margin-bottom: 10px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  word-break: break-all;
 }
 
 .plugin-foot {

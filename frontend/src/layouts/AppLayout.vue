@@ -26,6 +26,7 @@ const nav = [
   { to: '/storages', label: '存储管理', icon: Coin },
   { to: '/browser', label: '存储浏览', icon: FolderOpened },
   { to: '/logs', label: '系统日志', icon: Document },
+  { to: '/plugins', label: '插件管理', icon: MagicStick },
   { to: '/settings', label: '系统设置', icon: Setting },
 ]
 

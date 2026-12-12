@@ -6,6 +6,7 @@ import SetupView from './views/SetupView.vue'
 import TasksView from './views/TasksView.vue'
 import StoragesView from './views/StoragesView.vue'
 import BrowserView from './views/BrowserView.vue'
+import PluginsView from './views/PluginsView.vue'
 import SystemLogsView from './views/SystemLogsView.vue'
 import SettingsView from './views/SettingsView.vue'
 
@@ -21,6 +22,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'storages', name: 'storages', component: StoragesView },
       { path: 'browser', name: 'browser', component: BrowserView },
       { path: 'logs', name: 'logs', component: SystemLogsView },
+      { path: 'plugins', name: 'plugins', component: PluginsView },
       { path: 'settings', name: 'settings', component: SettingsView },
     ],
   },

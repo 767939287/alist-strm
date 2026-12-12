@@ -7,6 +7,7 @@ import { api, errorMessage } from '../api'
 import LogDrawer from '../components/LogDrawer.vue'
 import PathPicker from '../components/PathPicker.vue'
 import RunsDialog from '../components/RunsDialog.vue'
+import TaskPluginsDialog from '../components/TaskPluginsDialog.vue'
 import TaskToolsDialog from '../components/TaskToolsDialog.vue'
 
 interface TaskRow {
@@ -53,6 +54,7 @@ const toolsTaskId = ref<number | null>(null)
 const toolsTaskName = ref('')
 const pickerOpen = ref(false)
 const runsOpen = ref(false)
+const pluginsOpen = ref(false)
 const runsTaskId = ref<number | null>(null)
 const runsTaskName = ref('')
 const logRunId = ref<number | null>(null)
@@ -666,6 +668,7 @@ onBeforeUnmount(() => {
     </el-form>
 
     <template #footer>
+      <el-button @click="pluginsOpen = true">任务插件</el-button>
       <el-button @click="dialogVisible = false">取消</el-button>
       <el-button type="primary" :loading="saving" @click="save">保存</el-button>
     </template>
@@ -679,6 +682,7 @@ onBeforeUnmount(() => {
     :initial-path="form.remote_path"
     @select="onPathSelected"
   />
+  <TaskPluginsDialog v-model="pluginsOpen" :value="form.plugin" @save="form.plugin = $event" />
   <RunsDialog
     v-model="runsOpen"
     :task-id="runsTaskId"
