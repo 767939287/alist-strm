@@ -52,6 +52,8 @@ def _to_out(
         mtime_check=task.mtime_check,
         keep_nfo=task.keep_nfo,
         refresh_before_scan=task.refresh_before_scan,
+        ignore_dirs=task.ignore_dirs or "",
+        copy_enabled=bool(task.copy_enabled),
         delay_min=task.delay_min,
         delay_max=task.delay_max,
         plugin=task.plugin_json or {},
@@ -144,6 +146,8 @@ async def create_task(payload: TaskIn, db: AsyncSession = Depends(get_db)) -> Ta
         mtime_check=payload.mtime_check,
         keep_nfo=payload.keep_nfo,
         refresh_before_scan=payload.refresh_before_scan,
+        ignore_dirs=payload.ignore_dirs,
+        copy_enabled=payload.copy_enabled,
         delay_min=payload.delay_min,
         delay_max=payload.delay_max,
         plugin_json=payload.plugin,
@@ -183,6 +187,8 @@ async def update_task(
     task.mtime_check = payload.mtime_check
     task.keep_nfo = payload.keep_nfo
     task.refresh_before_scan = payload.refresh_before_scan
+    task.ignore_dirs = payload.ignore_dirs
+    task.copy_enabled = payload.copy_enabled
     task.delay_min = payload.delay_min
     task.delay_max = payload.delay_max
     task.plugin_json = payload.plugin
@@ -209,15 +215,84 @@ async def delete_task(task_id: int, db: AsyncSession = Depends(get_db)) -> dict[
 
 
 @router.post("/{task_id}/run", status_code=status.HTTP_202_ACCEPTED)
-async def run_task(task_id: int, db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
+async def run_task(
+    task_id: int,
+    payload: dict[str, Any] = Body(default={}),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
     await _get_task(db, task_id)
+    options = {
+        "full_overwrite": bool(payload.get("full_overwrite")),
+        "clear_output": bool(payload.get("clear_output")),
+    }
     try:
-        run_id = await task_engine.start_run(task_id, trigger="manual")
+        run_id = await task_engine.start_run(task_id, trigger="manual", options=options)
     except TaskBusyError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except TaskNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     return {"run_id": run_id, "status": "started"}
+
+
+@router.post("/{task_id}/enabled")
+async def set_task_enabled(
+    task_id: int,
+    payload: dict[str, Any] = Body(default={}),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, bool]:
+    task = await _get_task(db, task_id)
+    task.enabled = bool(payload.get("enabled", True))
+    await db.commit()
+    await snapshot_best_effort(db)
+    await refresh_jobs()
+    return {"ok": True, "enabled": task.enabled}
+
+
+@router.post("/{task_id}/clone", response_model=TaskOut, status_code=status.HTTP_201_CREATED)
+async def clone_task(task_id: int, db: AsyncSession = Depends(get_db)) -> TaskOut:
+    task = await _get_task(db, task_id)
+    storage = await _validate_storage(db, task.storage_id)
+
+    base_name = f"{task.name} - 副本"
+    name = base_name
+    index = 2
+    while await db.scalar(select(Task.id).where(Task.name == name)):
+        name = f"{base_name} {index}"
+        index += 1
+
+    base_local = task.local_name or task.name
+    local_name = normalize_output_dir(f"{base_local}-copy")
+    index = 2
+    while True:
+        rows = (await db.scalars(select(Task.local_name).where(Task.id != task.id))).all()
+        if all((existing or "").casefold() != local_name.casefold() for existing in rows):
+            break
+        local_name = normalize_output_dir(f"{base_local}-copy-{index}")
+        index += 1
+
+    clone = Task(
+        name=name,
+        storage_id=task.storage_id,
+        remote_path=task.remote_path,
+        local_name=local_name,
+        cron=task.cron,
+        enabled=task.enabled,
+        mode=task.mode,
+        mtime_check=task.mtime_check,
+        keep_nfo=task.keep_nfo,
+        refresh_before_scan=task.refresh_before_scan,
+        ignore_dirs=task.ignore_dirs,
+        copy_enabled=task.copy_enabled,
+        delay_min=task.delay_min,
+        delay_max=task.delay_max,
+        plugin_json=dict(task.plugin_json or {}),
+    )
+    db.add(clone)
+    await db.commit()
+    await db.refresh(clone)
+    await snapshot_best_effort(db)
+    await refresh_jobs()
+    return _to_out(clone, storage.name)
 
 
 @router.post("/{task_id}/cancel")

@@ -4,12 +4,22 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Promotion } from '@element-plus/icons-vue'
 import { api, errorMessage } from '../api'
 import { useAuthStore } from '../stores/auth'
+import { useThemeStore } from '../stores/theme'
 
 const auth = useAuthStore()
+const theme = useThemeStore()
 const activeTab = ref('strm')
 const loading = ref(false)
 const saving = ref(false)
 const webhookPath = ref('')
+const webhookEvents = ref<Array<{ id: number; created_at: string; payload: string; result: string }>>([])
+const systemInfo = ref<Record<string, any>>({})
+const backupText = ref('')
+const backupReplace = ref(false)
+const importing = ref(false)
+const rotating = ref(false)
+const pwdForm = reactive({ current: '', next: '', confirm: '' })
+const pwdSaving = ref(false)
 const webhookUrl = computed(() =>
   webhookPath.value ? `${window.location.origin}${webhookPath.value}` : '',
 )
@@ -64,6 +74,93 @@ async function copyWebhook() {
   }
 }
 
+async function loadWebhookEvents() {
+  try {
+    const { data } = await api.get('/webhook/events')
+    webhookEvents.value = data
+  } catch {
+    /* ignore */
+  }
+}
+
+async function loadSystemInfo() {
+  try {
+    const { data } = await api.get('/system/info')
+    systemInfo.value = data
+  } catch {
+    /* ignore */
+  }
+}
+
+function exportConfig() {
+  window.open('/api/config/export', '_blank')
+}
+
+async function importConfig() {
+  if (!backupText.value.trim()) {
+    ElMessage.warning('请先粘贴 YAML 内容')
+    return
+  }
+  importing.value = true
+  try {
+    const { data } = await api.post('/config/import', {
+      yaml: backupText.value,
+      replace: backupReplace.value,
+    })
+    ElMessage.success(`导入完成：存储 ${data.storages}，任务 ${data.tasks}，插件 ${data.plugins}`)
+    await Promise.all([load(), loadWebhook()])
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    importing.value = false
+  }
+}
+
+async function rotateSign() {
+  try {
+    await ElMessageBox.confirm(
+      '更换签名密钥后，已生成的云盘类 STRM 需要重新生成才能播放。确认轮换？',
+      '轮换签名密钥',
+      { type: 'warning', confirmButtonText: '轮换', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
+  rotating.value = true
+  try {
+    await api.post('/settings/sign-secret/rotate')
+    ElMessage.success('签名密钥已轮换，请重新生成 STRM')
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    rotating.value = false
+  }
+}
+
+async function changePassword() {
+  if (pwdForm.next.length < 6) return ElMessage.warning('新密码至少 6 位')
+  if (pwdForm.next !== pwdForm.confirm) return ElMessage.warning('两次输入的新密码不一致')
+  pwdSaving.value = true
+  try {
+    await api.post('/auth/change-password', {
+      current_password: pwdForm.current,
+      new_password: pwdForm.next,
+    })
+    ElMessage.success('密码已修改')
+    pwdForm.current = ''
+    pwdForm.next = ''
+    pwdForm.confirm = ''
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    pwdSaving.value = false
+  }
+}
+
+function setTheme(mode: string) {
+  theme.setMode(mode as 'light' | 'dark' | 'system')
+}
+
 async function resetWebhook() {
   try {
     await ElMessageBox.confirm(
@@ -73,6 +170,7 @@ async function resetWebhook() {
     )
     const { data } = await api.post('/webhook/reset')
     webhookPath.value = data.path
+    await loadWebhookEvents()
     ElMessage.success('Webhook token 已重置')
   } catch (error) {
     if (error !== 'cancel' && error !== 'close') ElMessage.error(errorMessage(error))
@@ -105,6 +203,8 @@ async function save() {
 onMounted(() => {
   load()
   loadWebhook()
+  loadWebhookEvents()
+  loadSystemInfo()
 })
 </script>
 
@@ -224,24 +324,85 @@ onMounted(() => {
           Emby 删除同步：通知事件勾选「媒体库 - 媒体删除」；本应用只删除自己输出目录内的 .strm，
           不会删除网盘远端文件。
         </div>
+
+        <el-table :data="webhookEvents" max-height="260" style="width: 100%; margin-top: 16px">
+          <el-table-column prop="id" label="#" width="56" />
+          <el-table-column prop="created_at" label="时间" width="170" />
+          <el-table-column label="请求" min-width="260" show-overflow-tooltip>
+            <template #default="{ row }">{{ row.payload }}</template>
+          </el-table-column>
+          <el-table-column label="结果" min-width="220" show-overflow-tooltip>
+            <template #default="{ row }">{{ row.result }}</template>
+          </el-table-column>
+          <template #empty>
+            <div class="empty">还没有 Webhook 记录</div>
+          </template>
+        </el-table>
+      </el-tab-pane>
+
+      <el-tab-pane label="备份/恢复" name="backup">
+        <div class="info-banner">
+          导出为 config.yaml（含存储凭据，请妥善保管）；导入会按名称合并，勾选「覆盖」会先清空任务/存储/插件。
+        </div>
+        <div class="footer-actions">
+          <el-button type="primary" plain @click="exportConfig">下载 config.yaml</el-button>
+        </div>
+        <el-form label-position="top" class="settings-form" style="margin-top: 16px">
+          <el-form-item label="导入 YAML">
+            <el-input v-model="backupText" type="textarea" :rows="10" spellcheck="false" placeholder="粘贴 config.yaml 内容" />
+          </el-form-item>
+          <el-form-item>
+            <el-switch v-model="backupReplace" active-text="覆盖现有任务/存储/插件" />
+          </el-form-item>
+          <el-form-item>
+            <el-button type="primary" :loading="importing" @click="importConfig">导入</el-button>
+          </el-form-item>
+        </el-form>
       </el-tab-pane>
 
       <el-tab-pane label="关于" name="about">
-        <el-descriptions :column="1" border>
+        <div class="section-title">运行信息</div>
+        <el-descriptions :column="2" border>
           <el-descriptions-item label="应用">alist-strm</el-descriptions-item>
           <el-descriptions-item label="版本">v{{ auth.version }}</el-descriptions-item>
+          <el-descriptions-item label="Python">{{ systemInfo.python || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="运行时长">{{ systemInfo.uptime_seconds ?? '-' }} 秒</el-descriptions-item>
+          <el-descriptions-item label="数据库">{{ ((systemInfo.database_bytes || 0) / 1024).toFixed(1) }} KB</el-descriptions-item>
+          <el-descriptions-item label="存储 / 任务 / 运行">{{ systemInfo.storages ?? 0 }} / {{ systemInfo.tasks ?? 0 }} / {{ systemInfo.runs ?? 0 }}</el-descriptions-item>
+          <el-descriptions-item label="调度任务">{{ systemInfo.scheduler_jobs ?? 0 }}</el-descriptions-item>
+          <el-descriptions-item label="并发上限">{{ systemInfo.max_concurrent_runs ?? 2 }}</el-descriptions-item>
+          <el-descriptions-item label="时区">{{ systemInfo.timezone || '-' }}</el-descriptions-item>
           <el-descriptions-item label="许可证">AGPL-3.0</el-descriptions-item>
-          <el-descriptions-item label="仓库">
-            <a href="https://github.com/767939287/alist-strm" target="_blank" rel="noreferrer">
-              github.com/767939287/alist-strm
-            </a>
-          </el-descriptions-item>
         </el-descriptions>
+
+        <div class="section-title">外观</div>
+        <el-radio-group :model-value="theme.mode" @change="setTheme">
+          <el-radio-button value="light">亮色</el-radio-button>
+          <el-radio-button value="dark">暗色</el-radio-button>
+          <el-radio-button value="system">跟随系统</el-radio-button>
+        </el-radio-group>
+
+        <div class="section-title">安全</div>
         <div class="footer-actions">
-          <el-button plain>
-            <el-icon style="margin-right: 6px"><Promotion /></el-icon>
-            检查更新（M5 提供）
-          </el-button>
+          <el-button type="warning" plain :loading="rotating" @click="rotateSign">轮换签名密钥</el-button>
+        </div>
+        <el-form label-position="top" class="settings-form" style="margin-top: 12px">
+          <el-form-item label="修改密码">
+            <el-input v-model="pwdForm.current" type="password" placeholder="当前密码" show-password />
+          </el-form-item>
+          <el-form-item>
+            <el-input v-model="pwdForm.next" type="password" placeholder="新密码（至少 6 位）" show-password />
+          </el-form-item>
+          <el-form-item>
+            <el-input v-model="pwdForm.confirm" type="password" placeholder="确认新密码" show-password />
+          </el-form-item>
+          <el-form-item>
+            <el-button type="primary" :loading="pwdSaving" @click="changePassword">修改密码</el-button>
+          </el-form-item>
+        </el-form>
+
+        <div class="footer-actions">
+          <a href="https://github.com/767939287/alist-strm" target="_blank" rel="noreferrer">GitHub 仓库</a>
         </div>
       </el-tab-pane>
     </el-tabs>
@@ -249,6 +410,12 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.empty {
+  padding: 20px 0;
+  color: var(--muted);
+  text-align: center;
+}
+
 .section-title {
   margin: 8px 0 16px;
   color: var(--text-secondary);

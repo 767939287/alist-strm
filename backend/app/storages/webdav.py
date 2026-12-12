@@ -145,6 +145,37 @@ class WebDAVAdapter(StorageAdapter):
     async def resolve(self, path: str) -> str:
         return self.direct_url(path)
 
+    async def mkdir(self, path: str) -> None:
+        response = await self._client.request("MKCOL", self._url(path), auth=self._auth())
+        if response.status_code not in (200, 201, 405):
+            raise StorageError(f"WebDAV 新建目录失败: HTTP {response.status_code}")
+
+    def _destination(self, source: str, target_path: str) -> str:
+        parsed = urlparse(self._url(source))
+        return f"{parsed.scheme}://{parsed.netloc}{self._url(target_path)}"
+
+    async def _move(self, source: str, target: str) -> None:
+        response = await self._client.request(
+            "MOVE",
+            self._url(source),
+            headers={"Destination": self._destination(source, target), "Overwrite": "T"},
+            auth=self._auth(),
+        )
+        if response.status_code not in (200, 201, 204):
+            raise StorageError(f"WebDAV 移动失败: HTTP {response.status_code}")
+
+    async def rename(self, path: str, new_name: str) -> None:
+        parent = posixpath.dirname(path.rstrip("/")) or "/"
+        await self._move(path, posixpath.join(parent, new_name))
+
+    async def move(self, path: str, destination: str) -> None:
+        await self._move(path, posixpath.join(destination, posixpath.basename(path.rstrip("/"))))
+
+    async def remove(self, path: str) -> None:
+        response = await self._client.request("DELETE", self._url(path), auth=self._auth())
+        if response.status_code not in (200, 202, 204):
+            raise StorageError(f"WebDAV 删除失败: HTTP {response.status_code}")
+
     async def download(self, path: str) -> AsyncIterator[bytes]:
         try:
             async with self._client.stream("GET", self._url(path), auth=self._auth()) as response:

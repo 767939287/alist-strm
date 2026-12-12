@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Download, Refresh } from '@element-plus/icons-vue'
 import { api, errorMessage } from '../api'
 
@@ -11,6 +11,8 @@ interface LogLine {
 
 const lines = ref<LogLine[]>([])
 const offset = ref(0)
+const file = ref('app.log')
+const logFiles = ref<Array<{ name: string; size: number; modified: number }>>([])
 const auto = ref(true)
 const level = ref('all')
 const keyword = ref('')
@@ -50,7 +52,7 @@ async function load(reset = false) {
   loading.value = true
   try {
     const { data } = await api.get('/system/logs', {
-      params: { after: offset.value, limit: 500 },
+      params: { after: offset.value, limit: 500, file: file.value },
     })
     offset.value = data.offset || 0
     const incoming = (data.lines || []).map((line: string) => ({ line, level: levelOf(line) }))
@@ -69,7 +71,48 @@ async function load(reset = false) {
 }
 
 function download() {
-  window.open('/api/system/logs/download', '_blank')
+  window.open(`/api/system/logs/download?file=${encodeURIComponent(file.value)}`, '_blank')
+}
+
+async function loadFiles() {
+  try {
+    const { data } = await api.get('/system/log-files')
+    logFiles.value = data
+  } catch {
+    /* ignore */
+  }
+}
+
+async function deleteFile() {
+  if (file.value === 'app.log') {
+    try {
+      await ElMessageBox.confirm('清空当前 app.log 内容？', '清空日志', {
+        type: 'warning',
+        confirmButtonText: '清空',
+        cancelButtonText: '取消',
+      })
+    } catch {
+      return
+    }
+  } else {
+    try {
+      await ElMessageBox.confirm(`删除 ${file.value}？`, '删除日志文件', {
+        type: 'warning',
+        confirmButtonText: '删除',
+        cancelButtonText: '取消',
+      })
+    } catch {
+      return
+    }
+  }
+  try {
+    await api.delete(`/system/log-files/${encodeURIComponent(file.value)}`)
+    ElMessage.success('已处理')
+    await loadFiles()
+    await load(true)
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  }
 }
 
 function clearView() {
@@ -87,7 +130,10 @@ function copyAll() {
     .catch(() => ElMessage.error('复制失败'))
 }
 
-onMounted(() => {
+watch(file, () => load(true))
+
+onMounted(async () => {
+  await loadFiles()
   load(true)
   timer = window.setInterval(() => {
     if (auto.value && !loading.value) load(false)
@@ -123,6 +169,12 @@ onBeforeUnmount(() => {
       <span class="status-dot" :class="{ on: connected }"></span>
       <span class="status-text">{{ connected ? '已连接' : '未连接' }}</span>
       <span class="muted">最近更新 {{ updatedAt || '-' }} · 共 {{ filtered.length }} 行</span>
+
+      <el-select v-model="file" size="small" style="width: 180px">
+        <el-option v-for="item in logFiles" :key="item.name" :label="item.name" :value="item.name" />
+      </el-select>
+
+      <el-button size="small" @click="deleteFile">清空/删除文件</el-button>
 
       <el-select v-model="level" size="small" style="width: 110px">
         <el-option label="全部级别" value="all" />

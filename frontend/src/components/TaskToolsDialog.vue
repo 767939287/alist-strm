@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Refresh } from '@element-plus/icons-vue'
 import { api, errorMessage } from '../api'
 
@@ -50,6 +50,30 @@ watch(
     dryRun.value = false
   },
 )
+
+async function startMaintenance(kind: 'overwrite' | 'clear') {
+  if (!props.taskId) return
+  if (kind === 'clear') {
+    try {
+      await ElMessageBox.confirm(
+        '将删除该任务输出目录内的 STRM 与刮削副本，然后重新生成。确认继续？',
+        '一键清除并重新生成',
+        { type: 'warning', confirmButtonText: '继续', cancelButtonText: '取消' },
+      )
+    } catch {
+      return
+    }
+  }
+  try {
+    await api.post(`/tasks/${props.taskId}/run`, {
+      full_overwrite: kind === 'overwrite',
+      clear_output: kind === 'clear',
+    })
+    ElMessage.success(kind === 'overwrite' ? '已启动全量覆写' : '已启动一键清除并重新生成')
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  }
+}
 
 async function validate() {
   if (!props.taskId) return
@@ -114,6 +138,12 @@ async function replaceDomain() {
 
 <template>
   <el-dialog v-model="visible" :title="`任务工具${taskName ? ' - ' + taskName : ''}`" width="820px" destroy-on-close>
+    <div class="maintenance">
+      <el-button type="warning" plain @click="startMaintenance('overwrite')">全量覆写</el-button>
+      <el-button type="danger" plain @click="startMaintenance('clear')">一键清除并重新生成</el-button>
+      <span class="hint">全量覆写会忽略已存在的 STRM 强制重写；一键清除会先删生成物再跑。</span>
+    </div>
+
     <el-tabs v-model="activeTab">
       <el-tab-pane label="失效校验" name="validate">
         <div class="toolbar">
@@ -179,6 +209,14 @@ async function replaceDomain() {
 </template>
 
 <style scoped>
+.maintenance {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
 .toolbar {
   display: flex;
   align-items: center;

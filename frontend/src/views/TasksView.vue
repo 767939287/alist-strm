@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { CircleClose, Delete, Document, Edit, Plus, Tools, VideoPlay } from '@element-plus/icons-vue'
+import { CircleClose, Delete, Document, Edit, MoreFilled, Plus, VideoPlay } from '@element-plus/icons-vue'
 import { api, errorMessage } from '../api'
 import LogDrawer from '../components/LogDrawer.vue'
+import PathPicker from '../components/PathPicker.vue'
+import RunsDialog from '../components/RunsDialog.vue'
 import TaskToolsDialog from '../components/TaskToolsDialog.vue'
 
 interface TaskRow {
@@ -19,6 +22,8 @@ interface TaskRow {
   mtime_check: boolean
   keep_nfo: boolean
   refresh_before_scan: boolean
+  ignore_dirs: string
+  copy_enabled: boolean
   delay_min: number
   delay_max: number
   plugin: Record<string, unknown>
@@ -46,7 +51,15 @@ const logTaskName = ref('')
 const toolsOpen = ref(false)
 const toolsTaskId = ref<number | null>(null)
 const toolsTaskName = ref('')
+const pickerOpen = ref(false)
+const runsOpen = ref(false)
+const runsTaskId = ref<number | null>(null)
+const runsTaskName = ref('')
+const logRunId = ref<number | null>(null)
+const keyword = ref('')
+const selectedRows = ref<TaskRow[]>([])
 let pollTimer: number | undefined
+const route = useRoute()
 
 const form = reactive({
   name: '',
@@ -60,11 +73,24 @@ const form = reactive({
   mtime_check: false,
   keep_nfo: false,
   refresh_before_scan: false,
+  ignore_dirs: '',
+  copy_enabled: true,
   delay_min: 1,
   delay_max: 3,
 })
 
 const dialogTitle = computed(() => (editingId.value ? '编辑任务' : '添加任务'))
+const filteredTasks = computed(() => {
+  const key = keyword.value.trim().toLowerCase()
+  if (!key) return tasks.value
+  return tasks.value.filter(
+    (row) =>
+      row.name.toLowerCase().includes(key) ||
+      (row.local_name || '').toLowerCase().includes(key) ||
+      row.remote_path.toLowerCase().includes(key) ||
+      (row.storage_name || '').toLowerCase().includes(key),
+  )
+})
 const strmPreview = computed(() => {
   const base = strmRoot.value.replace(/\/+$/, '')
   const folder = form.local_name.trim() || form.name.trim() || '任务名'
@@ -103,6 +129,8 @@ function resetForm() {
   form.mtime_check = false
   form.keep_nfo = false
   form.refresh_before_scan = false
+  form.ignore_dirs = ''
+  form.copy_enabled = true
   form.delay_min = 1
   form.delay_max = 3
 }
@@ -130,6 +158,8 @@ function openEdit(row: TaskRow) {
   form.mtime_check = row.mtime_check
   form.keep_nfo = row.keep_nfo
   form.refresh_before_scan = row.refresh_before_scan
+  form.ignore_dirs = row.ignore_dirs || ''
+  form.copy_enabled = row.copy_enabled !== false
   form.delay_min = row.delay_min
   form.delay_max = row.delay_max
   dialogVisible.value = true
@@ -152,6 +182,8 @@ async function save() {
     mtime_check: form.mtime_check,
     keep_nfo: form.keep_nfo,
     refresh_before_scan: form.refresh_before_scan,
+    ignore_dirs: form.ignore_dirs.trim(),
+    copy_enabled: form.copy_enabled,
     delay_min: Number(form.delay_min),
     delay_max: Number(form.delay_max),
     plugin: form.plugin,
@@ -217,6 +249,7 @@ async function runAll() {
 function openLog(row: TaskRow) {
   logTaskId.value = row.id
   logTaskName.value = row.name
+  logRunId.value = null
   logOpen.value = true
 }
 
@@ -224,6 +257,85 @@ function openTools(row: TaskRow) {
   toolsTaskId.value = row.id
   toolsTaskName.value = row.name
   toolsOpen.value = true
+}
+
+function openPicker() {
+  pickerOpen.value = true
+}
+
+function onPathSelected(payload: { storageId: number; path: string }) {
+  form.storage_id = payload.storageId
+  form.remote_path = payload.path
+}
+
+function openRuns(row: TaskRow) {
+  runsTaskId.value = row.id
+  runsTaskName.value = row.name
+  runsOpen.value = true
+}
+
+function viewRunLog(runId: number) {
+  logRunId.value = runId
+  logTaskId.value = runsTaskId.value
+  logTaskName.value = runsTaskName.value
+  logOpen.value = true
+  runsOpen.value = false
+}
+
+async function cloneTask(row: TaskRow) {
+  try {
+    await api.post(`/tasks/${row.id}/clone`)
+    ElMessage.success('任务已克隆（名称与输出目录自动加副本后缀）')
+    await load()
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  }
+}
+
+function onSelectionChange(rows: TaskRow[]) {
+  selectedRows.value = rows
+}
+
+async function batchSetEnabled(enabled: boolean) {
+  if (!selectedRows.value.length) return
+  for (const row of selectedRows.value) {
+    try {
+      await api.post(`/tasks/${row.id}/enabled`, { enabled })
+    } catch (error) {
+      ElMessage.warning(`${row.name}: ${errorMessage(error)}`)
+    }
+  }
+  ElMessage.success(enabled ? '已批量启用' : '已批量停用')
+  await load()
+}
+
+async function batchDelete() {
+  if (!selectedRows.value.length) return
+  try {
+    await ElMessageBox.confirm(`确认删除选中的 ${selectedRows.value.length} 个任务？`, '批量删除', {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+    })
+    for (const row of selectedRows.value) {
+      await api.delete(`/tasks/${row.id}`)
+    }
+    ElMessage.success('已删除')
+    await load()
+  } catch (error) {
+    if (error !== 'cancel' && error !== 'close') ElMessage.error(errorMessage(error))
+  }
+}
+
+async function setTaskEnabled(row: TaskRow, enabled: boolean) {
+  try {
+    await api.post(`/tasks/${row.id}/enabled`, { enabled })
+    row.enabled = enabled
+    ElMessage.success(enabled ? '任务已启用' : '任务已停用')
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+    await load()
+  }
 }
 
 function isRunning(row: TaskRow) {
@@ -286,8 +398,17 @@ function nextRunText(value: string | null) {
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
-onMounted(() => {
-  load()
+onMounted(async () => {
+  await load()
+  const storageQuery = Number(route.query.storage)
+  const pathQuery = typeof route.query.path === 'string' ? route.query.path : ''
+  if (storageQuery && pathQuery) {
+    editingId.value = null
+    resetForm()
+    form.storage_id = storageQuery
+    form.remote_path = pathQuery
+    dialogVisible.value = true
+  }
   pollTimer = window.setInterval(() => {
     if (tasks.value.some(isRunning)) load()
   }, 3000)
@@ -303,6 +424,12 @@ onBeforeUnmount(() => {
     <div class="page-head">
       <h2 class="page-title">任务管理</h2>
       <div class="head-actions">
+        <el-input v-model="keyword" placeholder="搜索任务/路径..." clearable style="width: 200px" />
+        <template v-if="selectedRows.length">
+          <el-button @click="batchSetEnabled(true)">批量启用</el-button>
+          <el-button @click="batchSetEnabled(false)">批量停用</el-button>
+          <el-button type="danger" plain @click="batchDelete">批量删除</el-button>
+        </template>
         <el-button type="primary" plain :disabled="!tasks.length" @click="runAll">
           <el-icon style="margin-right: 6px"><VideoPlay /></el-icon>
           运行所有
@@ -314,8 +441,14 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <el-table v-loading="loading" :data="tasks" style="width: 100%">
-      <el-table-column prop="name" label="任务名" min-width="160">
+    <el-table
+      v-loading="loading"
+      :data="filteredTasks"
+      style="width: 100%"
+      @selection-change="onSelectionChange"
+    >
+      <el-table-column type="selection" width="42" />
+      <el-table-column prop="name" label="任务名" min-width="150">
         <template #default="{ row }">
           <div class="task-name">{{ row.name }}</div>
           <div class="task-sub" :title="row.local_name">{{ row.local_name || row.name }}</div>
@@ -333,6 +466,15 @@ onBeforeUnmount(() => {
           <span class="muted" :title="fullNextRun(row.next_run_at)">{{ nextRunText(row.next_run_at) }}</span>
         </template>
       </el-table-column>
+      <el-table-column label="启用" width="70">
+        <template #default="{ row }">
+          <el-switch
+            size="small"
+            :model-value="row.enabled"
+            @change="(value) => setTaskEnabled(row, Boolean(value))"
+          />
+        </template>
+      </el-table-column>
       <el-table-column label="状态" width="100">
         <template #default="{ row }">
           <el-tag size="small" effect="plain" :type="statusType(row.last_run_status)">
@@ -340,7 +482,7 @@ onBeforeUnmount(() => {
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="260" align="center">
+      <el-table-column label="操作" width="230" align="center">
         <template #default="{ row }">
           <el-button circle plain type="primary" size="small" title="运行" :disabled="isRunning(row)" @click="runTask(row)">
             <el-icon><VideoPlay /></el-icon>
@@ -362,12 +504,19 @@ onBeforeUnmount(() => {
           <el-button circle plain type="success" size="small" title="日志" @click="openLog(row)">
             <el-icon><Document /></el-icon>
           </el-button>
-          <el-button circle plain type="info" size="small" title="工具" @click="openTools(row)">
-            <el-icon><Tools /></el-icon>
-          </el-button>
-          <el-button circle plain type="danger" size="small" title="删除" @click="removeTask(row)">
-            <el-icon><Delete /></el-icon>
-          </el-button>
+          <el-dropdown trigger="click" @command="(command: string) => command === 'history' ? openRuns(row) : command === 'tools' ? openTools(row) : command === 'clone' ? cloneTask(row) : removeTask(row)">
+            <el-button circle plain type="info" size="small" title="更多">
+              <el-icon><MoreFilled /></el-icon>
+            </el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="history">运行历史</el-dropdown-item>
+                <el-dropdown-item command="tools">任务工具</el-dropdown-item>
+                <el-dropdown-item command="clone">克隆任务</el-dropdown-item>
+                <el-dropdown-item command="delete" divided>删除任务</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
         </template>
       </el-table-column>
 
@@ -389,6 +538,16 @@ onBeforeUnmount(() => {
         <div class="hint">仅作为任务标识，不决定输出目录</div>
       </el-form-item>
 
+      <el-form-item>
+        <div class="switch-row">
+          <el-switch v-model="form.enabled" />
+          <div>
+            <div>启用任务</div>
+            <div class="hint">停用后不再按 Crontab 自动运行，仍可手动运行</div>
+          </div>
+        </div>
+      </el-form-item>
+
       <el-form-item label="输出目录（本地）">
         <el-input
           v-model="form.local_name"
@@ -405,8 +564,11 @@ onBeforeUnmount(() => {
       </el-form-item>
 
       <el-form-item label="扫描路径">
-        <el-input v-model="form.remote_path" placeholder="存储中媒体文件的路径，例如 /115open/MP4" />
-        <div class="hint">目录选择器将在 M1 提供；路径不需要带 /dav 前缀</div>
+        <div class="path-row">
+          <el-input v-model="form.remote_path" placeholder="存储中媒体文件的路径，例如 /115open/MP4" />
+          <el-button @click="openPicker">浏览</el-button>
+        </div>
+        <div class="hint">路径不需要带 /dav 前缀；建议用「浏览」选目录</div>
       </el-form-item>
 
       <el-form-item label="执行时间（Crontab）">
@@ -456,6 +618,21 @@ onBeforeUnmount(() => {
         </div>
       </el-form-item>
 
+      <el-form-item label="忽略的目录/文件">
+        <el-input v-model="form.ignore_dirs" placeholder="逗号分隔，支持通配符，例如 广告*,预告,花絮" />
+        <div class="hint">按名称匹配（不区分大小写），命中的目录或文件直接跳过</div>
+      </el-form-item>
+
+      <el-form-item>
+        <div class="switch-row">
+          <el-switch v-model="form.copy_enabled" />
+          <div>
+            <div>复制刮削文件到本地</div>
+            <div class="hint">关闭后只生成 STRM，不下载 nfo/jpg/字幕等副本</div>
+          </div>
+        </div>
+      </el-form-item>
+
       <el-form-item label="请求间隔（秒）">
         <div class="delay-row">
           <el-input-number v-model="form.delay_min" :min="0" :max="600" controls-position="right" />
@@ -474,11 +651,29 @@ onBeforeUnmount(() => {
     </template>
   </el-dialog>
 
-  <LogDrawer v-model="logOpen" :task-id="logTaskId" :task-name="logTaskName" />
+  <LogDrawer v-model="logOpen" :task-id="logTaskId" :task-name="logTaskName" :run-id="logRunId" />
   <TaskToolsDialog v-model="toolsOpen" :task-id="toolsTaskId" :task-name="toolsTaskName" />
+  <PathPicker
+    v-model="pickerOpen"
+    :storage-id="form.storage_id"
+    :initial-path="form.remote_path"
+    @select="onPathSelected"
+  />
+  <RunsDialog
+    v-model="runsOpen"
+    :task-id="runsTaskId"
+    :task-name="runsTaskName"
+    @view-log="viewRunLog"
+  />
 </template>
 
 <style scoped>
+.path-row {
+  display: flex;
+  width: 100%;
+  gap: 8px;
+}
+
 .task-name {
   font-weight: 500;
   line-height: 1.5;

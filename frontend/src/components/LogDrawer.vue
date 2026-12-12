@@ -13,6 +13,7 @@ const props = defineProps<{
   modelValue: boolean
   taskId: number | null
   taskName: string
+  runId?: number | null
 }>()
 
 const emit = defineEmits<{ (event: 'update:modelValue', value: boolean): void }>()
@@ -74,16 +75,20 @@ async function start(taskId: number) {
   lines.value = []
   buffer.value = []
   paused.value = false
+  const runId = props.runId ?? undefined
 
   try {
-    const { data } = await api.get(`/tasks/${taskId}/logs`, { params: { limit: 500 } })
+    const { data } = await api.get(`/tasks/${taskId}/logs`, {
+      params: { limit: 500, ...(runId ? { run_id: runId } : {}) },
+    })
     lines.value = (data.lines || []).map((line: string) => ({ line, level: levelOf(line) }))
     scrollToBottom()
   } catch {
     /* a brand new task has no log yet */
   }
 
-  source = new EventSource(`/api/tasks/${taskId}/logs/stream`)
+  const suffix = runId ? `?run_id=${runId}` : ''
+  source = new EventSource(`/api/tasks/${taskId}/logs/stream${suffix}`)
   connected.value = true
   source.addEventListener('log', (event) => {
     try {
@@ -118,7 +123,8 @@ function clear() {
 
 function download() {
   if (!props.taskId) return
-  window.open(`/api/tasks/${props.taskId}/logs/download`, '_blank')
+  const suffix = props.runId ? `?run_id=${props.runId}` : ''
+  window.open(`/api/tasks/${props.taskId}/logs/download${suffix}`, '_blank')
 }
 
 function copyAll() {
@@ -133,7 +139,7 @@ function copyAll() {
 }
 
 watch(
-  () => [props.modelValue, props.taskId] as const,
+  () => [props.modelValue, props.taskId, props.runId] as const,
   ([open, taskId]) => {
     if (open && taskId) start(taskId)
     else stop()
@@ -147,7 +153,7 @@ onBeforeUnmount(stop)
 <template>
   <el-dialog
     v-model="visible"
-    :title="`任务日志${taskName ? ' - ' + taskName : ''}`"
+    :title="`任务日志${taskName ? ' - ' + taskName : ''}${runId ? ' #' + runId : ''}`"
     width="74%"
     top="6vh"
     class="log-dialog"

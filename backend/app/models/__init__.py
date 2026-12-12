@@ -51,6 +51,8 @@ class Task(Base):
     mtime_check: Mapped[bool] = mapped_column(Boolean, default=False)
     keep_nfo: Mapped[bool] = mapped_column(Boolean, default=False)
     refresh_before_scan: Mapped[bool] = mapped_column(Boolean, default=False)
+    ignore_dirs: Mapped[str] = mapped_column(String(1024), default="")
+    copy_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     delay_min: Mapped[int] = mapped_column(Integer, default=1)
     delay_max: Mapped[int] = mapped_column(Integer, default=3)
     plugin_json: Mapped[dict] = mapped_column(JSON, default=dict)
@@ -87,6 +89,15 @@ class Setting(Base):
 
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     value: Mapped[str] = mapped_column(Text, default="")
+
+
+class WebhookEvent(Base):
+    __tablename__ = "webhook_event"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    payload: Mapped[str] = mapped_column(Text, default="{}")
+    result: Mapped[str] = mapped_column(Text, default="{}")
 
 
 class Plugin(Base):

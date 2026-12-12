@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import secrets
 from pathlib import Path
 from typing import Any
@@ -13,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user
 from app.core.db import get_db
 from app.core.webhook import get_webhook_token, reset_webhook_token
-from app.models import Task
+from app.models import Task, WebhookEvent
 from app.services.task_engine import TaskBusyError, task_engine
 from app.services.validator import output_root
 
@@ -118,7 +119,29 @@ async def receive_webhook(
     if not requested and not cleaned:
         skipped.append({"task": "", "reason": "未识别到任务名或删除事件"})
 
-    return {"started": started, "skipped": skipped, "cleaned": cleaned}
+    result = {"started": started, "skipped": skipped, "cleaned": cleaned}
+    db.add(
+        WebhookEvent(
+            payload=json.dumps(payload, ensure_ascii=False)[:4000],
+            result=json.dumps(result, ensure_ascii=False)[:4000],
+        )
+    )
+    await db.commit()
+    return result
+
+
+@router.get("/api/webhook/events", dependencies=[Depends(get_current_user)])
+async def webhook_events(db: AsyncSession = Depends(get_db)) -> list[dict[str, Any]]:
+    rows = (await db.scalars(select(WebhookEvent).order_by(WebhookEvent.id.desc()).limit(30))).all()
+    return [
+        {
+            "id": row.id,
+            "created_at": row.created_at,
+            "payload": row.payload,
+            "result": row.result,
+        }
+        for row in rows
+    ]
 
 
 @router.get("/api/webhook/info", dependencies=[Depends(get_current_user)])

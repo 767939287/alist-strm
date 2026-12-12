@@ -30,6 +30,17 @@ async def get_sign_secret(db: AsyncSession) -> str:
     return value
 
 
+async def reset_sign_secret(db: AsyncSession) -> str:
+    value = secrets.token_urlsafe(32)
+    row = await db.get(Setting, SIGN_SETTING)
+    if row is None:
+        db.add(Setting(key=SIGN_SETTING, value=value))
+    else:
+        row.value = value
+    await db.commit()
+    return value
+
+
 def sign_path(secret: str, storage_id: int, path: str) -> str:
     message = f"{storage_id}:{canonical_path(path)}".encode("utf-8")
     return hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()

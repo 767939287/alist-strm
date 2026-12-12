@@ -7,6 +7,7 @@ remote calls respect the per-task delay, local writes never sleep.
 from __future__ import annotations
 
 import asyncio
+import fnmatch
 import logging
 import os
 import random
@@ -94,7 +95,12 @@ class TaskEngine:
             if runs:
                 logger.info("已把 %s 个中断的运行标记为失败", len(runs))
 
-    async def start_run(self, task_id: int, trigger: str = "manual") -> int:
+    async def start_run(
+        self,
+        task_id: int,
+        trigger: str = "manual",
+        options: dict | None = None,
+    ) -> int:
         if self.is_running(task_id):
             raise TaskBusyError(task_id)
 
@@ -102,7 +108,11 @@ class TaskEngine:
             task = await db.get(Task, task_id)
             if task is None:
                 raise TaskNotFoundError(f"任务 {task_id} 不存在")
-            run = TaskRun(task_id=task_id, status="pending", stats_json={"trigger": trigger})
+            run = TaskRun(
+                task_id=task_id,
+                status="pending",
+                stats_json={"trigger": trigger, "options": options or {}},
+            )
             db.add(run)
             await db.commit()
             await db.refresh(run)
@@ -110,7 +120,9 @@ class TaskEngine:
             task.last_run_id = run_id
             await db.commit()
 
-        handle = asyncio.get_running_loop().create_task(self._execute(run_id, task_id, trigger))
+        handle = asyncio.get_running_loop().create_task(
+            self._execute(run_id, task_id, trigger, options or {})
+        )
         self._running[task_id] = handle
         handle.add_done_callback(lambda _future, tid=task_id: self._running.pop(tid, None))
         return run_id
@@ -155,7 +167,7 @@ class TaskEngine:
                 run.error = error[:2000]
             await db.commit()
 
-    async def _execute(self, run_id: int, task_id: int, trigger: str) -> None:
+    async def _execute(self, run_id: int, task_id: int, trigger: str, options: dict) -> None:
         async with self._sem():
             run_log = RunLogger(task_id, run_id)
             try:
@@ -185,7 +197,9 @@ class TaskEngine:
 
                 adapter = build_storage(storage)
                 async with adapter:
-                    stats = await self._scan(task, storage, adapter, stored, plugins, secret, run_log)
+                    stats = await self._scan(
+                        task, storage, adapter, stored, plugins, secret, run_log, options
+                    )
 
                 await self._finish_run(run_id, "success", stats)
                 run_log.info(
@@ -212,6 +226,7 @@ class TaskEngine:
         plugins: dict[str, dict],
         secret: str | None,
         run_log: RunLogger,
+        options: dict,
     ) -> dict:
         output_root = self._output_root(task)
         output_root.mkdir(parents=True, exist_ok=True)
@@ -225,6 +240,18 @@ class TaskEngine:
         copy_exts = _extensions(stored.get("copy_extensions"))
         threshold = max(0, int(stored.get("size_threshold_mb") or 0)) * 1024 * 1024
         max_copy = max(0, int(stored.get("max_copy_mb") or 0)) * 1024 * 1024
+        full_overwrite = bool(options.get("full_overwrite"))
+        clear_output = bool(options.get("clear_output"))
+        ignore_patterns = [
+            item.strip().lower()
+            for item in str(task.ignore_dirs or "").replace("\n", ",").split(",")
+            if item.strip()
+        ]
+
+        def ignored(name: str) -> bool:
+            lowered = name.lower()
+            return any(fnmatch.fnmatch(lowered, pattern) for pattern in ignore_patterns)
+
         delay_min = task.delay_min
         delay_max = task.delay_max
 
@@ -304,6 +331,7 @@ class TaskEngine:
             "copied": 0,
             "copy_skipped": 0,
             "deleted": 0,
+            "cleared": 0,
             "sidecars_deleted": 0,
             "skipped_dirs": 0,
             "errors": 0,
@@ -380,6 +408,9 @@ class TaskEngine:
                     continue
                 if illegal_plugin:
                     name = _sanitise_filename(name)
+                if ignored(name):
+                    run_log.debug(f"忽略目录/文件: {entry.path}")
+                    continue
                 if entry.is_dir:
                     child_local = local_dir / name
                     cached_mtime = cache.get(entry.path)
@@ -407,7 +438,7 @@ class TaskEngine:
                     content = build_content(entry)
                     if replace_find:
                         content = content.replace(replace_find, replace_with)
-                    if target.exists():
+                    if target.exists() and not full_overwrite:
                         try:
                             existing = target.read_text(encoding="utf-8").strip()
                         except OSError:
@@ -419,12 +450,30 @@ class TaskEngine:
                     stats["strm_created"] += 1
                     run_log.info(f"生成: {target}")
                 elif extension in copy_exts:
-                    await copy_entry(entry, local_dir / name)
+                    if task.copy_enabled:
+                        await copy_entry(entry, local_dir / name)
                 else:
                     run_log.debug(
                         f"忽略文件: {name} ext={extension!r} size={entry.size} "
                         f"media={extension in media_exts} threshold={threshold}"
                     )
+
+        if clear_output:
+            other_roots = await self._other_output_roots(task.id)
+            for path in output_root.rglob("*"):
+                if not path.is_file():
+                    continue
+                resolved = path.resolve()
+                if any(root == resolved.parent or root in resolved.parents for root in other_roots):
+                    continue
+                extension = path.suffix.lower().lstrip(".")
+                if extension == "strm" or extension in copy_exts:
+                    try:
+                        path.unlink()
+                        stats["cleared"] += 1
+                    except OSError:
+                        stats["errors"] += 1
+            run_log.info(f"一键清除: 删除 {stats['cleared']} 个生成文件")
 
         await walk(task.remote_path or "/", output_root)
         await self._save_dir_cache(task.id, new_cache)

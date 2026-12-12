@@ -1,0 +1,123 @@
+"""Tests for the feature-gap batch: toggles, clone, storage ops, system info."""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+from app.core.config import settings
+
+
+def _storage(admin, root: Path, name: str = "ops") -> dict:
+    response = admin.post(
+        "/api/storages",
+        json={"name": f"本地-{name}", "driver": "local", "config": {"root": str(root)}},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def _task(admin, storage_id: int, name: str = "ops-task") -> dict:
+    response = admin.post(
+        "/api/tasks",
+        json={
+            "name": name,
+            "storage_id": storage_id,
+            "remote_path": "/",
+            "local_name": f"{name}-out",
+            "delay_min": 0,
+            "delay_max": 0,
+        },
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def test_task_enable_and_clone(admin, tmp_path):
+    source = tmp_path / "src"
+    source.mkdir()
+    storage = _storage(admin, source)
+    task = _task(admin, storage["id"])
+
+    disabled = admin.post(f"/api/tasks/{task['id']}/enabled", json={"enabled": False})
+    assert disabled.status_code == 200
+    assert admin.get("/api/tasks").json()[0]["enabled"] is False
+
+    clone = admin.post(f"/api/tasks/{task['id']}/clone")
+    assert clone.status_code == 201, clone.text
+    cloned = clone.json()
+    assert "副本" in cloned["name"]
+    assert cloned["local_name"].endswith("-copy")
+    assert cloned["id"] != task["id"]
+
+
+def test_storage_mutations_and_link(admin, tmp_path):
+    root = tmp_path / "files"
+    root.mkdir()
+    storage = _storage(admin, root, "mutate")
+    base = f"/api/storages/{storage['id']}"
+
+    assert admin.post(f"{base}/mkdir", json={"path": "/dir"}).status_code == 200
+    assert (root / "dir").is_dir()
+
+    assert admin.post(f"{base}/rename", json={"path": "/dir", "new_name": "renamed"}).status_code == 200
+    assert (root / "renamed").is_dir()
+
+    assert admin.post(f"{base}/mkdir", json={"path": "/dest"}).status_code == 200
+    assert admin.post(f"{base}/move", json={"path": "/renamed", "destination": "/dest"}).status_code == 200
+    assert (root / "dest" / "renamed").is_dir()
+
+    (root / "dest" / "renamed" / "a.txt").write_text("x", encoding="utf-8")
+    link = admin.get(f"{base}/link", params={"path": "/dest/renamed/a.txt"})
+    assert link.status_code == 200
+    assert link.json()["url"].endswith("a.txt")
+
+    assert admin.post(f"{base}/remove", json={"path": "/dest/renamed"}).status_code == 200
+    assert not (root / "dest" / "renamed").exists()
+
+
+def test_sign_rotate_and_password_change(admin):
+    assert admin.post("/api/settings/sign-secret/rotate").status_code == 200
+
+    changed = admin.post(
+        "/api/auth/change-password",
+        json={"current_password": "admin123", "new_password": "newpass123"},
+    )
+    assert changed.status_code == 200, changed.text
+    assert admin.post("/api/auth/logout").status_code == 200
+    assert admin.post("/api/auth/login", json={"username": "admin", "password": "admin123"}).status_code == 401
+    assert admin.post("/api/auth/login", json={"username": "admin", "password": "newpass123"}).status_code == 200
+
+
+def test_system_info_and_log_files(admin, tmp_path):
+    info = admin.get("/api/system/info")
+    assert info.status_code == 200
+    payload = info.json()
+    for key in ("version", "uptime_seconds", "database_bytes", "tasks", "timezone"):
+        assert key in payload
+
+    path = settings.log_dir / "app.log"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("hello\n", encoding="utf-8")
+    files = admin.get("/api/system/log-files")
+    assert files.status_code == 200
+    assert any(item["name"] == "app.log" for item in files.json())
+
+    rotated = settings.log_dir / "app.log.1"
+    rotated.write_text("old\n", encoding="utf-8")
+    assert admin.delete("/api/system/log-files/app.log.1").status_code == 200
+    assert not rotated.exists()
+
+
+def test_webhook_events_recorded(admin, tmp_path):
+    source = tmp_path / "hook-src"
+    source.mkdir()
+    storage = _storage(admin, source, "hook")
+    task = _task(admin, storage["id"], "hook-task2")
+    token = admin.get("/api/webhook/info").json()["token"]
+    response = admin.post(f"/webhook/{token}", json={"task": task["name"]})
+    assert response.status_code == 200
+    events = admin.get("/api/webhook/events")
+    assert events.status_code == 200
+    assert events.json()
+    assert "hook-task2" in events.json()[0]["payload"]

@@ -60,6 +60,29 @@ class LocalAdapter(StorageAdapter):
     async def resolve(self, path: str) -> str:
         return self.direct_url(path)
 
+    async def mkdir(self, path: str) -> None:
+        self._abs(path).mkdir(parents=True, exist_ok=True)
+
+    async def rename(self, path: str, new_name: str) -> None:
+        source = self._abs(path)
+        target = source.with_name(new_name)
+        source.rename(target)
+
+    async def move(self, path: str, destination: str) -> None:
+        source = self._abs(path)
+        target_dir = self._abs(destination)
+        target_dir.mkdir(parents=True, exist_ok=True)
+        source.rename(target_dir / source.name)
+
+    async def remove(self, path: str) -> None:
+        import shutil
+
+        target = self._abs(path)
+        if target.is_dir():
+            shutil.rmtree(target)
+        else:
+            target.unlink()
+
     async def download(self, path: str) -> AsyncIterator[bytes]:
         target = self._abs(path)
         if not target.is_file():

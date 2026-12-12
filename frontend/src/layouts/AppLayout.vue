@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import {
   Coin,
   Document,
@@ -16,6 +16,8 @@ import { useAuthStore } from '../stores/auth'
 import { useThemeStore } from '../stores/theme'
 
 const router = useRouter()
+const route = useRoute()
+const mobileOpen = ref(false)
 const auth = useAuthStore()
 const theme = useThemeStore()
 
@@ -31,6 +33,13 @@ onMounted(() => {
   auth.fetchVersion()
 })
 
+watch(
+  () => route.fullPath,
+  () => {
+    mobileOpen.value = false
+  },
+)
+
 async function logout() {
   await auth.logout()
   router.push('/login')
@@ -39,7 +48,12 @@ async function logout() {
 
 <template>
   <div class="app-shell">
-    <aside class="sidebar">
+    <button class="mobile-toggle" type="button" aria-label="菜单" @click="mobileOpen = !mobileOpen">
+      <el-icon><Menu /></el-icon>
+    </button>
+    <div v-if="mobileOpen" class="sidebar-backdrop" @click="mobileOpen = false"></div>
+
+    <aside class="sidebar" :class="{ open: mobileOpen }">
       <div class="brand">
         <img src="/favicon.svg" alt="alist-strm" />
         <span>alist-strm</span>
@@ -194,5 +208,56 @@ async function logout() {
 .main {
   flex: 1;
   min-width: 0;
+}
+.mobile-toggle {
+  display: none;
+}
+
+.sidebar-backdrop {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .mobile-toggle {
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    z-index: 300;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+  }
+
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 250;
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+    box-shadow: 4px 0 16px rgba(0, 0, 0, 0.12);
+  }
+
+  .sidebar.open {
+    transform: translateX(0);
+  }
+
+  .sidebar-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 240;
+    display: block;
+    background: rgba(0, 0, 0, 0.35);
+  }
+
+  .page-container {
+    padding: 64px 16px 24px;
+  }
 }
 </style>

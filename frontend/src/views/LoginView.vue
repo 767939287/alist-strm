@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Moon, Sunny } from '@element-plus/icons-vue'
 import { useAuthStore } from '../stores/auth'
-import { errorMessage } from '../api'
+import { api, errorMessage } from '../api'
 import { useThemeStore } from '../stores/theme'
 
 const router = useRouter()
@@ -14,6 +14,9 @@ const theme = useThemeStore()
 
 const form = reactive({ username: '', password: '' })
 const loading = ref(false)
+const forgotOpen = ref(false)
+const forgot = reactive({ username: '', password: '', confirm: '', token: '' })
+const forgotLoading = ref(false)
 
 onMounted(async () => {
   try {
@@ -23,6 +26,29 @@ onMounted(async () => {
     ElMessage.error('无法连接后端服务')
   }
 })
+
+async function submitForgot() {
+  if (!forgot.username.trim()) return ElMessage.warning('请输入用户名')
+  if (forgot.password.length < 6) return ElMessage.warning('新密码至少 6 位')
+  if (forgot.password !== forgot.confirm) return ElMessage.warning('两次输入的密码不一致')
+  if (!forgot.token.trim()) return ElMessage.warning('请填写初始化令牌（见启动日志）')
+  forgotLoading.value = true
+  try {
+    await api.post('/auth/forgot-password', {
+      username: forgot.username.trim(),
+      new_password: forgot.password,
+      setup_token: forgot.token.trim(),
+    })
+    ElMessage.success('密码已重置，请用新密码登录')
+    form.username = forgot.username.trim()
+    form.password = ''
+    forgotOpen.value = false
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    forgotLoading.value = false
+  }
+}
 
 async function submit() {
   if (!form.username || !form.password) {
@@ -73,9 +99,33 @@ async function submit() {
             />
           </el-form-item>
           <el-button type="primary" size="large" :loading="loading" @click="submit">登录</el-button>
+          <div style="text-align: center; margin-top: 12px">
+            <el-link type="primary" @click="forgotOpen = true">忘记密码？</el-link>
+          </div>
         </el-form>
       </div>
     </div>
+
+    <el-dialog v-model="forgotOpen" title="重置密码" width="420px">
+      <el-form label-position="top">
+        <el-form-item label="用户名">
+          <el-input v-model="forgot.username" placeholder="要重置的账号" />
+        </el-form-item>
+        <el-form-item label="新密码">
+          <el-input v-model="forgot.password" type="password" placeholder="至少 6 位" show-password />
+        </el-form-item>
+        <el-form-item label="确认新密码">
+          <el-input v-model="forgot.confirm" type="password" show-password />
+        </el-form-item>
+        <el-form-item label="初始化令牌">
+          <el-input v-model="forgot.token" placeholder="启动日志里的「首次初始化令牌」" show-password />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="forgotOpen = false">取消</el-button>
+        <el-button type="primary" :loading="forgotLoading" @click="submitForgot">重置密码</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 

@@ -13,6 +13,7 @@ from app.api.deps import get_current_user
 from app.core.config import settings as app_settings
 from app.core.db import get_db
 from app.models import Setting
+from app.core.signing import reset_sign_secret
 from app.services.config_snapshot import snapshot_best_effort
 
 router = APIRouter(
@@ -59,6 +60,12 @@ async def load_settings(db: AsyncSession) -> dict[str, Any]:
 @router.get("")
 async def get_settings(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
     return await load_settings(db)
+
+
+@router.post("/sign-secret/rotate")
+async def rotate_sign_secret(db: AsyncSession = Depends(get_db)) -> dict[str, bool]:
+    await reset_sign_secret(db)
+    return {"rotated": True}
 
 
 @router.put("")

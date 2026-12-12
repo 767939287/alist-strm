@@ -51,6 +51,21 @@ class StorageAdapter(ABC):
         """Build a URL without any network call (may omit signatures)."""
         raise NotImplementedError
 
+    async def mkdir(self, path: str) -> None:
+        raise StorageError(f"{self.kind} 驱动不支持新建目录")
+
+    async def rename(self, path: str, new_name: str) -> None:
+        raise StorageError(f"{self.kind} 驱动不支持重命名")
+
+    async def move(self, path: str, destination: str) -> None:
+        raise StorageError(f"{self.kind} 驱动不支持移动")
+
+    async def remove(self, path: str) -> None:
+        raise StorageError(f"{self.kind} 驱动不支持删除")
+
+    async def link(self, path: str) -> str:
+        return await self.resolve(path)
+
     async def download(self, path: str) -> AsyncIterator[bytes]:
         raise StorageError(f"{self.kind} 驱动不支持直接下载")
 

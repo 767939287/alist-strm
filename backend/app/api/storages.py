@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Body, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -128,6 +128,19 @@ async def update_storage(
     return to_out(storage)
 
 
+@router.post("/{storage_id}/enabled")
+async def set_storage_enabled(
+    storage_id: int,
+    payload: dict[str, Any] = Body(default={}),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, bool]:
+    storage = await _get_storage(db, storage_id)
+    storage.enabled = bool(payload.get("enabled", True))
+    await db.commit()
+    await snapshot_best_effort(db)
+    return {"ok": True, "enabled": storage.enabled}
+
+
 @router.delete("/{storage_id}")
 async def delete_storage(storage_id: int, db: AsyncSession = Depends(get_db)) -> dict[str, bool]:
     storage = await _get_storage(db, storage_id)
@@ -156,6 +169,8 @@ async def browse_storage(
     storage_id: int,
     path: str = "/",
     refresh: bool = False,
+    offset: int = 0,
+    limit: int = 200,
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     storage = await _get_storage(db, storage_id)
@@ -167,9 +182,14 @@ async def browse_storage(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except asyncio.TimeoutError as exc:
         raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail="读取目录超时") from exc
+    total = len(entries)
+    entries = entries[max(0, offset): max(0, offset) + max(1, min(limit, 1000))]
     return {
         "path": path,
         "count": len(entries),
+        "total": total,
+        "offset": offset,
+        "limit": limit,
         "entries": [
             {
                 "name": entry.name,
@@ -182,3 +202,84 @@ async def browse_storage(
             for entry in entries
         ],
     }
+
+
+def _require_path(payload: dict[str, Any], key: str = "path") -> str:
+    value = str(payload.get(key) or "").strip()
+    if not value:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"缺少 {key}")
+    return value
+
+
+async def _mutate(storage, action) -> dict[str, bool]:
+    try:
+        adapter = build_storage(storage)
+        async with adapter:
+            await action(adapter)
+    except StorageError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return {"ok": True}
+
+
+@router.post("/{storage_id}/mkdir")
+async def mkdir(
+    storage_id: int,
+    payload: dict[str, Any] = Body(default={}),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, bool]:
+    storage = await _get_storage(db, storage_id)
+    path = _require_path(payload)
+    return await _mutate(storage, lambda adapter: adapter.mkdir(path))
+
+
+@router.post("/{storage_id}/rename")
+async def rename(
+    storage_id: int,
+    payload: dict[str, Any] = Body(default={}),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, bool]:
+    storage = await _get_storage(db, storage_id)
+    path = _require_path(payload)
+    new_name = str(payload.get("new_name") or "").strip()
+    if not new_name or "/" in new_name:
+        raise HTTPException(status_code=422, detail="新名称非法")
+    return await _mutate(storage, lambda adapter: adapter.rename(path, new_name))
+
+
+@router.post("/{storage_id}/move")
+async def move(
+    storage_id: int,
+    payload: dict[str, Any] = Body(default={}),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, bool]:
+    storage = await _get_storage(db, storage_id)
+    path = _require_path(payload)
+    destination = _require_path(payload, "destination")
+    return await _mutate(storage, lambda adapter: adapter.move(path, destination))
+
+
+@router.post("/{storage_id}/remove")
+async def remove(
+    storage_id: int,
+    payload: dict[str, Any] = Body(default={}),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, bool]:
+    storage = await _get_storage(db, storage_id)
+    path = _require_path(payload)
+    return await _mutate(storage, lambda adapter: adapter.remove(path))
+
+
+@router.get("/{storage_id}/link")
+async def link(
+    storage_id: int,
+    path: str,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    storage = await _get_storage(db, storage_id)
+    try:
+        adapter = build_storage(storage)
+        async with adapter:
+            url = await adapter.link(path)
+    except StorageError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"url": url}

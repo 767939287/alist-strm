@@ -14,6 +14,8 @@ from urllib.parse import quote
 
 import httpx
 
+from app.core.signing import canonical_path
+
 from .base import Entry, StorageAdapter, StorageError, join_path
 
 
@@ -181,6 +183,34 @@ class OpenListAdapter(StorageAdapter):
         if self._raw_url and raw_url:
             return raw_url
         return self.direct_url(path, str(data.get("sign") or ""))
+
+    async def mkdir(self, path: str) -> None:
+        await self._request("POST", "/api/fs/mkdir", json={"path": canonical_path(path)})
+
+    async def rename(self, path: str, new_name: str) -> None:
+        await self._request(
+            "POST",
+            "/api/fs/rename",
+            json={"path": canonical_path(path), "name": new_name},
+        )
+
+    async def move(self, path: str, destination: str) -> None:
+        path = canonical_path(path)
+        parent, _, name = path.rpartition("/")
+        await self._request(
+            "POST",
+            "/api/fs/move",
+            json={"src_dir": parent or "/", "dst_dir": canonical_path(destination), "names": [name]},
+        )
+
+    async def remove(self, path: str) -> None:
+        path = canonical_path(path)
+        parent, _, name = path.rpartition("/")
+        await self._request(
+            "POST",
+            "/api/fs/remove",
+            json={"dir": parent or "/", "names": [name]},
+        )
 
     async def download(self, path: str) -> AsyncIterator[bytes]:
         url = await self.resolve(path)

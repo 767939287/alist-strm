@@ -97,6 +97,40 @@ async def logout(request: Request) -> dict[str, bool]:
     return {"ok": True}
 
 
+@router.post("/change-password")
+async def change_password(
+    payload: dict,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, bool]:
+    current = str(payload.get("current_password") or "")
+    new = str(payload.get("new_password") or "")
+    if len(new) < 6 or len(new.encode("utf-8")) > 72:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="新密码需 6 位以上且不超过 72 字节")
+    if not verify_password(current, user.password_hash):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="当前密码不正确")
+    user.password_hash = hash_password(new)
+    await db.commit()
+    return {"ok": True}
+
+
+@router.post("/forgot-password")
+async def forgot_password(payload: dict, db: AsyncSession = Depends(get_db)) -> dict[str, bool]:
+    if not secrets.compare_digest(str(payload.get("setup_token") or ""), settings.resolve_setup_token()):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="初始化令牌不正确")
+    username = str(payload.get("username") or "").strip()
+    new = str(payload.get("new_password") or "")
+    if len(new) < 6 or len(new.encode("utf-8")) > 72:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="新密码需 6 位以上且不超过 72 字节")
+    user = await db.scalar(select(User).where(User.username == username))
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="用户不存在")
+    user.password_hash = hash_password(new)
+    await db.commit()
+    logger.warning("用户 %s 通过初始化令牌重置了密码", username)
+    return {"ok": True}
+
+
 @router.get("/me", response_model=UserOut)
 async def me(user: User = Depends(get_current_user)) -> User:
     return user

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { ElMessage } from 'element-plus'
-import { ArrowUp, Document, Folder, FolderOpened, Refresh, Search } from '@element-plus/icons-vue'
+import { useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { ArrowUp, Delete, Document, Download, Edit, Folder, FolderAdd, FolderOpened, Link, Plus, Refresh, Search } from '@element-plus/icons-vue'
 import { api, errorMessage } from '../api'
 
 interface StorageRow {
@@ -24,6 +25,11 @@ const path = ref('/')
 const entries = ref<Entry[]>([])
 const loading = ref(false)
 const keyword = ref('')
+const selected = ref<Entry | null>(null)
+const page = ref(1)
+const pageSize = ref(50)
+const total = ref(0)
+const router = useRouter()
 
 const filtered = computed(() => {
   const key = keyword.value.trim().toLowerCase()
@@ -54,10 +60,16 @@ async function browse(target = path.value, force = false) {
   loading.value = true
   try {
     const { data } = await api.get(`/storages/${storageId.value}/browse`, {
-      params: { path: target, refresh: force },
+      params: {
+        path: target,
+        refresh: force,
+        offset: (page.value - 1) * pageSize.value,
+        limit: pageSize.value,
+      },
     })
     path.value = data.path || target
     entries.value = data.entries || []
+    total.value = data.total || 0
   } catch (error) {
     entries.value = []
     ElMessage.error(errorMessage(error))
@@ -67,12 +79,130 @@ async function browse(target = path.value, force = false) {
 }
 
 function enter(entry: Entry) {
-  if (entry.is_dir) browse(entry.path)
+  if (entry.is_dir) {
+    page.value = 1
+    browse(entry.path)
+  }
+}
+
+function onSelectionChange(rows: Entry[]) {
+  selected.value = rows[0] || null
+}
+
+function joinPath(parent: string, name: string) {
+  return `${parent.replace(/\/+$/, '')}/${name}`.replace(/\/+/g, '/')
+}
+
+async function mkdir() {
+  try {
+    const { value } = await ElMessageBox.prompt('新目录名称', '新建目录', {
+      confirmButtonText: '创建',
+      cancelButtonText: '取消',
+    })
+    if (!value) return
+    await api.post(`/storages/${storageId.value}/mkdir`, { path: joinPath(path.value, value) })
+    ElMessage.success('目录已创建')
+    await browse(path.value)
+  } catch (error) {
+    if (error !== 'cancel' && error !== 'close') ElMessage.error(errorMessage(error))
+  }
+}
+
+async function renameSelected() {
+  if (!selected.value) return ElMessage.warning('请先选择一个文件或目录')
+  try {
+    const { value } = await ElMessageBox.prompt('新名称', '重命名', {
+      inputValue: selected.value.name,
+      confirmButtonText: '重命名',
+      cancelButtonText: '取消',
+    })
+    if (!value || value === selected.value.name) return
+    await api.post(`/storages/${storageId.value}/rename`, {
+      path: selected.value.path,
+      new_name: value,
+    })
+    ElMessage.success('已重命名')
+    await browse(path.value)
+  } catch (error) {
+    if (error !== 'cancel' && error !== 'close') ElMessage.error(errorMessage(error))
+  }
+}
+
+async function moveSelected() {
+  if (!selected.value) return ElMessage.warning('请先选择一个文件或目录')
+  try {
+    const { value } = await ElMessageBox.prompt('目标目录路径', '移动', {
+      inputValue: path.value,
+      confirmButtonText: '移动',
+      cancelButtonText: '取消',
+    })
+    if (!value) return
+    await api.post(`/storages/${storageId.value}/move`, {
+      path: selected.value.path,
+      destination: value,
+    })
+    ElMessage.success('已移动')
+    await browse(path.value)
+  } catch (error) {
+    if (error !== 'cancel' && error !== 'close') ElMessage.error(errorMessage(error))
+  }
+}
+
+async function removeSelected() {
+  if (!selected.value) return ElMessage.warning('请先选择一个文件或目录')
+  try {
+    await ElMessageBox.confirm(`确认删除「${selected.value.name}」？`, '删除', {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+    })
+    await api.post(`/storages/${storageId.value}/remove`, { path: selected.value.path })
+    ElMessage.success('已删除')
+    await browse(path.value)
+  } catch (error) {
+    if (error !== 'cancel' && error !== 'close') ElMessage.error(errorMessage(error))
+  }
+}
+
+async function copyLink() {
+  if (!selected.value) return ElMessage.warning('请先选择一个文件')
+  try {
+    const { data } = await api.get(`/storages/${storageId.value}/link`, {
+      params: { path: selected.value.path },
+    })
+    await navigator.clipboard.writeText(data.url)
+    ElMessage.success('直链已复制')
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  }
+}
+
+async function downloadSelected() {
+  if (!selected.value) return ElMessage.warning('请先选择一个文件')
+  try {
+    const { data } = await api.get(`/storages/${storageId.value}/link`, {
+      params: { path: selected.value.path },
+    })
+    window.open(data.url, '_blank')
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  }
+}
+
+function createTaskHere() {
+  if (!storageId.value) return
+  router.push({ path: '/tasks', query: { storage: String(storageId.value), path: path.value } })
+}
+
+function goPage(value: number) {
+  page.value = value
+  browse(path.value)
 }
 
 function goUp() {
   if (path.value === '/') return
   const parent = path.value.replace(/\/[^/]+\/?$/, '') || '/'
+  page.value = 1
   browse(parent)
 }
 
@@ -95,6 +225,7 @@ function formatTime(modified: number | null) {
 
 watch(storageId, () => {
   entries.value = []
+  page.value = 1
   browse('/')
 })
 
@@ -116,6 +247,31 @@ onMounted(async () => {
         <el-button type="primary" plain @click="browse(path, true)">
           <el-icon style="margin-right: 6px"><Refresh /></el-icon>
           强制刷新
+        </el-button>
+        <el-button @click="mkdir">
+          <el-icon style="margin-right: 6px"><FolderAdd /></el-icon>
+          新建目录
+        </el-button>
+        <el-button :disabled="!selected" @click="renameSelected">
+          <el-icon style="margin-right: 6px"><Edit /></el-icon>
+          重命名
+        </el-button>
+        <el-button :disabled="!selected" @click="moveSelected">移动</el-button>
+        <el-button type="danger" plain :disabled="!selected" @click="removeSelected">
+          <el-icon style="margin-right: 6px"><Delete /></el-icon>
+          删除
+        </el-button>
+        <el-button :disabled="!selected" @click="copyLink">
+          <el-icon style="margin-right: 6px"><Link /></el-icon>
+          复制直链
+        </el-button>
+        <el-button :disabled="!selected" @click="downloadSelected">
+          <el-icon style="margin-right: 6px"><Download /></el-icon>
+          下载
+        </el-button>
+        <el-button type="primary" @click="createTaskHere">
+          <el-icon style="margin-right: 6px"><Plus /></el-icon>
+          从此处建任务
         </el-button>
       </div>
     </div>
@@ -147,7 +303,14 @@ onMounted(async () => {
       <span class="count">{{ filtered.length }} 项</span>
     </div>
 
-    <el-table v-loading="loading" :data="filtered" style="width: 100%" @row-dblclick="enter">
+    <el-table
+      v-loading="loading"
+      :data="filtered"
+      style="width: 100%"
+      @row-dblclick="enter"
+      @selection-change="onSelectionChange"
+    >
+      <el-table-column type="selection" width="42" />
       <el-table-column label="名称" min-width="320">
         <template #default="{ row }">
           <div class="name-cell" :class="{ clickable: row.is_dir }" @click="enter(row)">
@@ -174,8 +337,18 @@ onMounted(async () => {
       </template>
     </el-table>
 
-    <div class="hint" style="margin-top: 12px">
-      双击文件夹进入；「强制刷新」会让 OpenList 向网盘重新拉取列表，大目录注意风控。
+    <div class="pager">
+      <el-pagination
+        v-model:current-page="page"
+        :page-size="pageSize"
+        :total="total"
+        layout="total, prev, pager, next"
+        @current-change="goPage"
+      />
+    </div>
+
+    <div class="hint" style="margin-top: 8px">
+      双击文件夹进入；勾选后可重命名/移动/删除/复制直链；「从此处建任务」会把当前路径带回任务表单。
     </div>
   </section>
 </template>
@@ -227,6 +400,12 @@ onMounted(async () => {
 
 .name-cell.clickable:hover span {
   color: var(--el-color-primary);
+}
+
+.pager {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
 }
 
 .empty-state {
