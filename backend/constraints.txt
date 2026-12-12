@@ -1,0 +1,15 @@
+# Pinned versions used by the M0 dev environment and Docker builds.
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+sqlalchemy[asyncio]==2.0.36
+aiosqlite==0.20.0
+alembic==1.14.0
+pydantic-settings==2.7.0
+httpx==0.28.1
+apscheduler==3.11.0
+bcrypt==4.2.1
+python-multipart==0.0.20
+itsdangerous==2.2.0
+pytest==8.3.4
+pytest-asyncio==0.25.0
+respx==0.22.0

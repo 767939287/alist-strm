@@ -1,0 +1,119 @@
+"""Application entrypoint.
+
+Run locally:  uvicorn app.main:app --reload --port 5000
+The React/Vue build in ``frontend/dist`` is served from ``/`` when present.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+from collections.abc import AsyncIterator
+
+from alembic import command
+from alembic.config import Config
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import func, select
+from starlette.middleware.sessions import SessionMiddleware
+
+from app.api import auth, health, plugins, settings as settings_api, storages, tasks
+from app.core.config import BACKEND_DIR, settings
+from app.core.db import SessionLocal, engine
+from app.core.logging import setup_logging
+from app.models import User
+from app.core.security import hash_password
+
+logger = logging.getLogger(__name__)
+
+
+def run_migrations() -> None:
+    """Apply Alembic migrations using a sync connection (safe at startup)."""
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    # Alembic's fileConfig would otherwise reset our application logging.
+    config.attributes["skip_logging"] = True
+    config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
+    config.set_main_option("sqlalchemy.url", f"sqlite:///{settings.db_path}")
+    command.upgrade(config, "head")
+
+
+async def bootstrap_admin() -> None:
+    if not settings.admin_username or not settings.admin_password:
+        return
+    if len(settings.admin_password.encode("utf-8")) > 72:
+        logger.error("AS_ADMIN_PASSWORD 超过 bcrypt 的 72 字节限制，跳过自动建号")
+        return
+    async with SessionLocal() as db:
+        total = await db.scalar(select(func.count(User.id)))
+        if total:
+            return
+        db.add(
+            User(
+                username=settings.admin_username,
+                password_hash=hash_password(settings.admin_password),
+            )
+        )
+        await db.commit()
+        logger.info("已根据环境变量创建管理员 %s", settings.admin_username)
+
+
+@contextlib.asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    settings.ensure_dirs()
+    setup_logging()
+    await asyncio.to_thread(run_migrations)
+    await bootstrap_admin()
+    async with SessionLocal() as db:
+        total = await db.scalar(select(func.count(User.id)))
+    if not total:
+        logger.warning("首次初始化令牌: %s", settings.resolve_setup_token())
+    logger.info("%s %s 启动完成", settings.app_name, settings.version)
+    yield
+    await engine.dispose()
+
+
+def create_app() -> FastAPI:
+    settings.ensure_dirs()
+    app = FastAPI(
+        title=settings.app_name,
+        version=settings.version,
+        docs_url="/api/docs" if settings.debug else None,
+        redoc_url=None,
+        openapi_url="/api/openapi.json" if settings.debug else None,
+        lifespan=lifespan,
+    )
+
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=settings.resolve_secret_key(),
+        session_cookie=settings.session_cookie,
+        max_age=settings.session_max_age,
+        same_site="lax",
+        https_only=settings.cookie_secure,
+    )
+
+    @app.middleware("http")
+    async def csrf_guard(request: Request, call_next):
+        # Cookie sessions + JSON APIs: require the XHR header on mutating calls.
+        # Element Plus/axios always sends it; plain form cross-site posts cannot.
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.url.path.startswith("/api/"):
+            if request.headers.get("x-requested-with") != "XMLHttpRequest":
+                return JSONResponse({"detail": "CSRF 校验失败"}, status_code=403)
+        return await call_next(request)
+
+    app.include_router(health.router)
+    app.include_router(auth.router)
+    app.include_router(storages.router)
+    app.include_router(tasks.router)
+    app.include_router(plugins.router)
+    app.include_router(settings_api.router)
+
+    if settings.frontend_dist.is_dir():
+        app.mount("/", StaticFiles(directory=str(settings.frontend_dist), html=True), name="frontend")
+
+    return app
+
+
+app = create_app()

@@ -1,0 +1,393 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Delete, Document, Edit, Plus, VideoPlay } from '@element-plus/icons-vue'
+import { api, errorMessage } from '../api'
+
+interface TaskRow {
+  id: number
+  name: string
+  storage_id: number
+  storage_name: string | null
+  remote_path: string
+  local_name: string
+  cron: string
+  enabled: boolean
+  mode: string
+  mtime_check: boolean
+  keep_nfo: boolean
+  refresh_before_scan: boolean
+  delay_min: number
+  delay_max: number
+  plugin: Record<string, unknown>
+  next_run_at: string | null
+}
+
+interface StorageRow {
+  id: number
+  name: string
+  driver: string
+}
+
+const tasks = ref<TaskRow[]>([])
+const storages = ref<StorageRow[]>([])
+const strmRoot = ref('/strm')
+const loading = ref(false)
+const saving = ref(false)
+const dialogVisible = ref(false)
+const editingId = ref<number | null>(null)
+
+const form = reactive({
+  name: '',
+  local_name: '',
+  enabled: true,
+  plugin: {} as Record<string, unknown>,
+  storage_id: undefined as number | undefined,
+  remote_path: '',
+  cron: '',
+  incremental: true,
+  mtime_check: false,
+  keep_nfo: false,
+  refresh_before_scan: false,
+  delay_min: 1,
+  delay_max: 3,
+})
+
+const dialogTitle = computed(() => (editingId.value ? '编辑任务' : '添加任务'))
+const strmPreview = computed(() => {
+  const base = strmRoot.value.replace(/\/+$/, '')
+  const folder = form.local_name.trim() || form.name.trim() || '任务名'
+  return `${base}/${folder}`
+})
+
+async function load() {
+  loading.value = true
+  try {
+    const [taskResponse, storageResponse, settingsResponse] = await Promise.all([
+      api.get('/tasks'),
+      api.get('/storages'),
+      api.get('/settings'),
+    ])
+    tasks.value = taskResponse.data
+    storages.value = storageResponse.data
+    if (settingsResponse.data?.strm_root) strmRoot.value = settingsResponse.data.strm_root
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    loading.value = false
+  }
+}
+
+function resetForm() {
+  form.name = ''
+  form.local_name = ''
+  form.enabled = true
+  form.plugin = {}
+  form.storage_id = storages.value[0]?.id
+  form.remote_path = '/'
+  form.cron = ''
+  form.incremental = true
+  form.mtime_check = false
+  form.keep_nfo = false
+  form.refresh_before_scan = false
+  form.delay_min = 1
+  form.delay_max = 3
+}
+
+function openCreate() {
+  if (!storages.value.length) {
+    ElMessage.warning('请先在「存储管理」添加一个存储')
+    return
+  }
+  editingId.value = null
+  resetForm()
+  dialogVisible.value = true
+}
+
+function openEdit(row: TaskRow) {
+  editingId.value = row.id
+  form.name = row.name
+  form.local_name = row.local_name || ''
+  form.enabled = row.enabled
+  form.plugin = row.plugin || {}
+  form.storage_id = row.storage_id
+  form.remote_path = row.remote_path
+  form.cron = row.cron
+  form.incremental = row.mode !== 'sync'
+  form.mtime_check = row.mtime_check
+  form.keep_nfo = row.keep_nfo
+  form.refresh_before_scan = row.refresh_before_scan
+  form.delay_min = row.delay_min
+  form.delay_max = row.delay_max
+  dialogVisible.value = true
+}
+
+async function save() {
+  if (!form.name.trim()) return ElMessage.warning('请输入任务名称')
+  if (!form.storage_id) return ElMessage.warning('请选择存储')
+  if (!form.remote_path.trim()) return ElMessage.warning('请输入扫描路径')
+  if (form.delay_min > form.delay_max) return ElMessage.warning('请求间隔的最小值不能大于最大值')
+
+  const payload = {
+    name: form.name.trim(),
+    storage_id: form.storage_id,
+    remote_path: form.remote_path.trim(),
+    local_name: form.local_name.trim(),
+    cron: form.cron.trim(),
+    enabled: form.enabled,
+    mode: form.incremental ? 'incremental' : 'sync',
+    mtime_check: form.mtime_check,
+    keep_nfo: form.keep_nfo,
+    refresh_before_scan: form.refresh_before_scan,
+    delay_min: Number(form.delay_min),
+    delay_max: Number(form.delay_max),
+    plugin: form.plugin,
+  }
+
+  saving.value = true
+  try {
+    if (editingId.value) {
+      await api.put(`/tasks/${editingId.value}`, payload)
+      ElMessage.success('任务已更新')
+    } else {
+      await api.post('/tasks', payload)
+      ElMessage.success('任务已创建')
+    }
+    dialogVisible.value = false
+    await load()
+  } catch (error) {
+    ElMessage.error(errorMessage(error))
+  } finally {
+    saving.value = false
+  }
+}
+
+async function runTask(row: TaskRow) {
+  try {
+    await api.post(`/tasks/${row.id}/run`)
+    ElMessage.success('任务已开始运行')
+  } catch (error) {
+    ElMessage.info(errorMessage(error))
+  }
+}
+
+async function removeTask(row: TaskRow) {
+  try {
+    await ElMessageBox.confirm(`确认删除任务「${row.name}」吗？`, '删除任务', {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+    })
+    await api.delete(`/tasks/${row.id}`)
+    ElMessage.success('任务已删除')
+    await load()
+  } catch (error) {
+    if (error !== 'cancel' && error !== 'close') ElMessage.error(errorMessage(error))
+  }
+}
+
+function cronText(cron: string) {
+  return cron?.trim() ? cron : '未设置'
+}
+
+function nextRunText(value: string | null) {
+  if (!value) return '未设置'
+  // SQLite stores naive UTC strings; make the timezone explicit.
+  const normalized = /Z$|[+-]\d\d:\d\d$/.test(value) ? value : `${value}Z`
+  return new Date(normalized).toLocaleString()
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <section class="surface-card">
+    <div class="page-head">
+      <h2 class="page-title">任务管理</h2>
+      <div class="head-actions">
+        <el-button type="primary" plain :disabled="!tasks.length" @click="ElMessage.info('批量运行将在 M1 提供')">
+          <el-icon style="margin-right: 6px"><VideoPlay /></el-icon>
+          运行所有
+        </el-button>
+        <el-button type="primary" @click="openCreate">
+          <el-icon style="margin-right: 6px"><Plus /></el-icon>
+          添加任务
+        </el-button>
+      </div>
+    </div>
+
+    <el-table v-loading="loading" :data="tasks" style="width: 100%">
+      <el-table-column prop="name" label="任务名" min-width="130">
+        <template #default="{ row }">
+          <span class="task-name">{{ row.name }}</span>
+          <el-tag v-if="!row.enabled" size="small" type="info" style="margin-left: 6px">停用</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="输出目录" min-width="150">
+        <template #default="{ row }">
+          <span class="muted">{{ row.local_name || row.name }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column prop="storage_name" label="存储" min-width="110" />
+      <el-table-column prop="remote_path" label="扫描路径" min-width="200" show-overflow-tooltip />
+      <el-table-column label="定时" min-width="120">
+        <template #default="{ row }">
+          <span :class="{ muted: !row.cron }">{{ cronText(row.cron) }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="下次运行" min-width="150">
+        <template #default="{ row }">
+          <span class="muted">{{ nextRunText(row.next_run_at) }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="190" align="center">
+        <template #default="{ row }">
+          <el-button circle plain type="primary" size="small" title="运行" @click="runTask(row)">
+            <el-icon><VideoPlay /></el-icon>
+          </el-button>
+          <el-button circle plain size="small" title="编辑" @click="openEdit(row)">
+            <el-icon><Edit /></el-icon>
+          </el-button>
+          <el-button circle plain type="success" size="small" title="日志" @click="ElMessage.info('实时日志面板将在 M2 提供')">
+            <el-icon><Document /></el-icon>
+          </el-button>
+          <el-button circle plain type="danger" size="small" title="删除" @click="removeTask(row)">
+            <el-icon><Delete /></el-icon>
+          </el-button>
+        </template>
+      </el-table-column>
+
+      <template #empty>
+        <div class="empty-state">
+          <p>还没有任务</p>
+          <el-button type="primary" plain @click="openCreate">添加第一个任务</el-button>
+        </div>
+      </template>
+    </el-table>
+  </section>
+
+  <el-dialog v-model="dialogVisible" :title="dialogTitle" width="640px" destroy-on-close>
+    <div class="info-banner">STRM 将保存在：{{ strmPreview }}</div>
+
+    <el-form label-position="top">
+      <el-form-item label="任务名称">
+        <el-input v-model="form.name" placeholder="唯一值，例如 movie / tv" maxlength="64" />
+        <div class="hint">仅作为任务标识，不决定输出目录</div>
+      </el-form-item>
+
+      <el-form-item label="输出目录（本地）">
+        <el-input v-model="form.local_name" placeholder="留空则使用任务名称，例如 电影/4K" maxlength="255" />
+        <div class="hint">相对于生成根目录，支持多级目录；不能填绝对路径或包含 ..</div>
+      </el-form-item>
+
+      <el-form-item label="使用存储">
+        <el-select v-model="form.storage_id" placeholder="选择存储" style="width: 100%">
+          <el-option v-for="item in storages" :key="item.id" :label="item.name" :value="item.id" />
+        </el-select>
+      </el-form-item>
+
+      <el-form-item label="扫描路径">
+        <el-input v-model="form.remote_path" placeholder="存储中媒体文件的路径，例如 /115open/MP4" />
+        <div class="hint">目录选择器将在 M1 提供；路径不需要带 /dav 前缀</div>
+      </el-form-item>
+
+      <el-form-item label="执行时间（Crontab）">
+        <el-input v-model="form.cron" placeholder="分 时 日 月 周，例如 0 3 * * *；留空则不定时执行" />
+        <div class="hint">例如 0 3 * * * 表示每天凌晨 3 点；留空则只能手动运行</div>
+      </el-form-item>
+
+      <el-form-item>
+        <div class="switch-row">
+          <el-switch v-model="form.mtime_check" />
+          <div>
+            <div>目录时间检查</div>
+            <div class="hint">仅当远程目录修改时间大于本地目录时才扫描子目录，可显著提升重复扫描速度</div>
+          </div>
+        </div>
+      </el-form-item>
+
+      <el-form-item>
+        <div class="switch-row">
+          <el-switch v-model="form.incremental" />
+          <div>
+            <div>增量生成模式</div>
+            <div class="hint">
+              {{ form.incremental ? '仅新增文件，不清理远端已不存在的文件' : '同步生成：文件跟随远端，清理远端已不存在的文件' }}
+            </div>
+          </div>
+        </div>
+      </el-form-item>
+
+      <el-form-item v-if="!form.incremental">
+        <div class="switch-row">
+          <el-switch v-model="form.keep_nfo" />
+          <div>
+            <div>保留本地刮削的文件</div>
+            <div class="hint">按常见命名规则判断，避免清理 Emby 写入的 nfo/图片/字幕</div>
+          </div>
+        </div>
+      </el-form-item>
+
+      <el-form-item>
+        <div class="switch-row">
+          <el-switch v-model="form.refresh_before_scan" />
+          <div>
+            <div>生成前刷新 OpenList 目录</div>
+            <div class="hint">开启后遍历到的每个目录都会强制刷新；目录多时耗时与风控风险上升</div>
+          </div>
+        </div>
+      </el-form-item>
+
+      <el-form-item label="请求间隔（秒）">
+        <div class="delay-row">
+          <el-input-number v-model="form.delay_min" :min="0" :max="600" controls-position="right" />
+          <span class="delay-sep">~</span>
+          <el-input-number v-model="form.delay_max" :min="0" :max="600" controls-position="right" />
+        </div>
+        <div class="hint">仅在列目录、取直链等远程请求之间随机等待，本地写盘不延时</div>
+      </el-form-item>
+    </el-form>
+
+    <template #footer>
+      <el-button @click="dialogVisible = false">取消</el-button>
+      <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+    </template>
+  </el-dialog>
+</template>
+
+<style scoped>
+.task-name {
+  font-weight: 500;
+}
+
+.switch-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  line-height: 1.6;
+}
+
+.switch-row .el-switch {
+  margin-top: 2px;
+}
+
+.delay-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.delay-sep {
+  color: var(--muted);
+}
+
+.empty-state {
+  padding: 32px 0;
+  color: var(--muted);
+  text-align: center;
+}
+
+.empty-state p {
+  margin: 0 0 12px;
+}
+</style>

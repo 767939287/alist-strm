@@ -1,0 +1,269 @@
+:root {
+  --el-color-primary: #0d6efd;
+  --el-color-primary-light-3: #4d94ff;
+  --el-color-primary-light-5: #86b7fe;
+  --el-color-primary-light-7: #b6d4fe;
+  --el-color-primary-light-8: #cfe2ff;
+  --el-color-primary-light-9: #e7f0ff;
+  --el-color-primary-dark-2: #0a58ca;
+
+  --app-bg: #f6f8fb;
+  --surface: #ffffff;
+  --border: #e9ecef;
+  --text: #212529;
+  --text-secondary: #495057;
+  --muted: #8a9199;
+  --table-head-bg: #fafbfc;
+  --nav-text: #495057;
+  --nav-hover-bg: #f4f6f8;
+  --nav-active-bg: #e7f0ff;
+  --nav-active-text: #0d6efd;
+  --license-bg: #fafafa;
+  --info-bg: #e8f4ff;
+  --info-border: #cfe7ff;
+  --info-text: #0b5ed7;
+  --preview-bg: #fafbfc;
+  --preview-text: #0b5ed7;
+  --danger: #dc3545;
+  --danger-border: #f1c2c7;
+  --radius: 8px;
+}
+
+html.dark {
+  --el-color-primary: #0d6efd;
+  --el-color-primary-light-3: #4d94ff;
+  --el-color-primary-light-5: #86b7fe;
+  --el-color-primary-light-7: #b6d4fe;
+  --el-color-primary-light-8: #cfe2ff;
+  --el-color-primary-light-9: #e7f0ff;
+  --el-color-primary-dark-2: #0a58ca;
+
+  --app-bg: #0e1116;
+  --surface: #161a21;
+  --border: #262c36;
+  --text: #e5e7eb;
+  --text-secondary: #c3c9d4;
+  --muted: #8b93a1;
+  --table-head-bg: #1b2028;
+  --nav-text: #c3c9d4;
+  --nav-hover-bg: #1b2028;
+  --nav-active-bg: rgba(13, 110, 253, 0.18);
+  --nav-active-text: #7cb2ff;
+  --license-bg: #1b2028;
+  --info-bg: rgba(13, 110, 253, 0.12);
+  --info-border: rgba(13, 110, 253, 0.35);
+  --info-text: #9ec5fe;
+  --preview-bg: #1b2028;
+  --preview-text: #9ec5fe;
+  --danger: #f1717d;
+  --danger-border: rgba(220, 53, 69, 0.45);
+
+  /* Element Plus dark surfaces tuned to the sidebar/card look */
+  --el-bg-color: #161a21;
+  --el-bg-color-page: #0e1116;
+  --el-bg-color-overlay: #1b2028;
+  --el-fill-color-blank: #161a21;
+  --el-fill-color-light: #1b2028;
+  --el-fill-color-lighter: #1f252e;
+  --el-border-color: #262c36;
+  --el-border-color-light: #262c36;
+  --el-border-color-lighter: #222832;
+  --el-text-color-primary: #e5e7eb;
+  --el-text-color-regular: #c3c9d4;
+  --el-text-color-secondary: #8b93a1;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--app-bg);
+  color: var(--text);
+  font-size: 16px;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--el-color-primary);
+  text-decoration: none;
+}
+
+.page-container {
+  width: auto;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0;
+}
+
+.main {
+  padding: 32px;
+  background: var(--app-bg);
+}
+
+.surface-card {
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 24px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
+}
+
+html.dark .surface-card {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.page-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+
+.head-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.info-banner {
+  background: var(--info-bg);
+  border: 1px solid var(--info-border);
+  color: var(--info-text);
+  border-radius: 6px;
+  padding: 10px 14px;
+  font-size: 13px;
+  margin-bottom: 16px;
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.hint {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.el-table th.el-table__cell {
+  background: var(--table-head-bg);
+  color: var(--muted);
+  font-size: 16px;
+  font-weight: 500;
+  padding: 8px 0;
+}
+
+.el-table .el-table__cell {
+  padding: 11px 0;
+  font-size: 16px;
+}
+
+.el-table .cell {
+  line-height: 24px;
+}
+
+.el-table {
+  --el-table-border-color: var(--border);
+  --el-table-header-bg-color: var(--table-head-bg);
+  --el-table-tr-bg-color: var(--surface);
+  --el-table-bg-color: var(--surface);
+}
+
+.el-dialog {
+  border-radius: 10px;
+  margin-top: 7vh;
+}
+
+.el-dialog__body {
+  max-height: 68vh;
+  overflow-y: auto;
+}
+
+.el-dialog__title {
+  font-weight: 600;
+}
+
+.el-button.is-circle {
+  --el-button-size: 30px;
+}
+
+.form-label {
+  font-size: 14px;
+  color: var(--text);
+  margin-bottom: 6px;
+}
+
+.login-shell {
+  min-height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--app-bg);
+}
+
+.login-card {
+  width: 400px;
+  max-width: 100%;
+  background: var(--surface);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(16, 24, 40, 0.08);
+  overflow: hidden;
+}
+
+html.dark .login-card {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+.login-header {
+  text-align: center;
+  padding: 30px 20px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.login-header img {
+  width: 48px;
+  height: 48px;
+}
+
+.login-header h1 {
+  margin: 10px 0 4px;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.login-header p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.login-body {
+  padding: 24px 28px 28px;
+}
+
+.login-body .el-form-item {
+  margin-bottom: 18px;
+}
+
+.login-body .el-button {
+  width: 100%;
+  padding: 10px 0;
+}

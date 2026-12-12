@@ -1,0 +1,25 @@
+name: alist-strm
+
+services:
+  alist-strm:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: alist-strm:dev
+    container_name: alist-strm
+    restart: unless-stopped
+    ports:
+      - "5088:5000"
+    environment:
+      - PORT=5000
+      - AS_DATA_DIR=/config
+      - AS_STRM_ROOT=/strm
+      - AS_LOG_DIR=/logs
+      - TZ=Asia/Shanghai
+      # 首次启动可直接创建管理员（设置后跳过引导页）
+      # - AS_ADMIN_USERNAME=admin
+      # - AS_ADMIN_PASSWORD=change-me
+    volumes:
+      - ../data:/config
+      - ../strm:/strm
+      - ../logs:/logs

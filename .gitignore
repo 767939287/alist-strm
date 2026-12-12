@@ -1,0 +1,44 @@
+# dependencies
+node_modules/
+.pnpm-store/
+
+# frontend build
+frontend/dist/
+
+# python
+backend/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# runtime data
+backend/data/
+backend/logs/
+backend/strm/
+*.db
+*.db-wal
+*.db-shm
+
+# local config
+.env
+backend/.env
+
+# ide / os
+.idea/
+.vscode/
+.DS_Store
+
+# package manager caches (sandbox-safe)
+.npm-cache/
+.pip-cache/
+.runtime/
+.pnpm-store/
+
+# container / runtime data (compose maps these to repo root)
+data/
+logs/
+strm/
+*.key
+backend/.pytest_cache/
