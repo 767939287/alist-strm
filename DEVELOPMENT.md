@@ -1,6 +1,6 @@
 # 开发说明（重写版）
 
-本仓库当前在 `rewrite` 分支重写，`main` 保留原版可随时对照。
+本仓库 `main` 为全新重写版（FastAPI + Vue 3），原 Flask 版本保留在 `backup` 分支可随时对照。
 完整设计见 [PLAN.md](PLAN.md)。
 
 ## 目录
@@ -53,7 +53,7 @@ pnpm build      # vue-tsc 类型检查 + 产物到 frontend/dist
 ### Docker CLI（推荐）
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/767939287/alist-strm/rewrite/docker/alist-strm -o /usr/local/bin/alist-strm
+curl -fsSL https://raw.githubusercontent.com/767939287/alist-strm/main/docker/alist-strm -o /usr/local/bin/alist-strm
 chmod +x /usr/local/bin/alist-strm
 
 PORT=5000 \

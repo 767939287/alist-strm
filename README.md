@@ -1,5 +1,6 @@
 > [!IMPORTANT]
-> 自 `v0.2.0` 起，`rewrite` 分支是全新重写版（FastAPI + Vue 3），部署与开发见 [DEVELOPMENT.md](DEVELOPMENT.md)；
+> 自 `v0.2.0` 起，`main` 分支是全新重写版（FastAPI + Vue 3），部署与开发见 [DEVELOPMENT.md](DEVELOPMENT.md)；
+> 原 Flask 版本保留在 `backup` 分支；
 > Docker 镜像：`ghcr.io/767939287/alist-strm:v0.2.0`。以下内容为原 Flask 版本说明，保留作参考。
 
 # alist-strm
