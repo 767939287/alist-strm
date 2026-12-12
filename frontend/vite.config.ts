@@ -15,5 +15,13 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          vue: ['vue', 'vue-router', 'pinia', 'axios'],
+          element: ['element-plus', '@element-plus/icons-vue'],
+        },
+      },
+    },
   },
 })

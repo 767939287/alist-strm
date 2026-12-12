@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 from collections.abc import AsyncIterator
 
 from alembic import command
@@ -37,6 +38,9 @@ def run_migrations() -> None:
     config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
     config.set_main_option("sqlalchemy.url", f"sqlite:///{settings.db_path}")
     command.upgrade(config, "head")
+    # SQLite creates the file world-readable; it holds password hashes and tokens.
+    with contextlib.suppress(OSError):
+        os.chmod(settings.db_path, 0o600)
 
 
 async def bootstrap_admin() -> None:
