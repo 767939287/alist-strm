@@ -52,7 +52,7 @@ const form = reactive({
   name: '',
   local_name: '',
   enabled: true,
-  pluginText: '{}',
+  plugin: {} as Record<string, unknown>,
   storage_id: undefined as number | undefined,
   remote_path: '',
   cron: '',
@@ -95,7 +95,7 @@ function resetForm() {
   form.name = ''
   form.local_name = ''
   form.enabled = true
-  form.pluginText = '{}'
+  form.plugin = {}
   form.storage_id = storages.value[0]?.id
   form.remote_path = '/'
   form.cron = ''
@@ -122,7 +122,7 @@ function openEdit(row: TaskRow) {
   form.name = row.name
   form.local_name = row.local_name || ''
   form.enabled = row.enabled
-  form.pluginText = JSON.stringify(row.plugin || {}, null, 2)
+  form.plugin = row.plugin || {}
   form.storage_id = row.storage_id
   form.remote_path = row.remote_path
   form.cron = row.cron
@@ -141,13 +141,6 @@ async function save() {
   if (!form.remote_path.trim()) return ElMessage.warning('请输入扫描路径')
   if (form.delay_min > form.delay_max) return ElMessage.warning('请求间隔的最小值不能大于最大值')
 
-  let plugin: Record<string, unknown> = {}
-  try {
-    plugin = JSON.parse(form.pluginText || '{}')
-  } catch {
-    return ElMessage.warning('任务插件配置不是合法 JSON')
-  }
-
   const payload = {
     name: form.name.trim(),
     storage_id: form.storage_id,
@@ -161,7 +154,7 @@ async function save() {
     refresh_before_scan: form.refresh_before_scan,
     delay_min: Number(form.delay_min),
     delay_max: Number(form.delay_max),
-    plugin,
+    plugin: form.plugin,
   }
 
   saving.value = true
@@ -472,13 +465,7 @@ onBeforeUnmount(() => {
         <div class="hint">仅在列目录、取直链等远程请求之间随机等待，本地写盘不延时</div>
       </el-form-item>
 
-      <el-form-item label="任务插件配置（JSON，可选）">
-        <el-input v-model="form.pluginText" type="textarea" :rows="6" spellcheck="false" />
-        <div class="hint">
-          覆盖全局插件，例如 {"keyword_filter":{"enabled":true,"config":{"keywords":"广告,预告"}}}；
-          留空 {"{}"} 表示全部使用全局配置
-        </div>
-      </el-form-item>
+
     </el-form>
 
     <template #footer>

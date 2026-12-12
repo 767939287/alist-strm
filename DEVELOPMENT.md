@@ -70,7 +70,7 @@ docker compose -f docker/docker-compose.yml up -d --build
 - [x] M1 OpenList / WebDAV / 本地适配层、任务引擎、APScheduler、签名解析
 - [x] M2 任务状态/运行/取消、抽屉式实时日志、真实目录浏览
 - [x] M3 失效 STRM 校验、清理、批量域名替换
-- [x] M4 插件执行（内容替换/关键词过滤/自定义名/非法名/扫描过滤/延时/ISO）、Webhook
+- [x] M4 插件执行（内容替换/关键词过滤/自定义名/非法名/扫描过滤/延时/ISO，**UI 暂缓**）、Webhook
 - [x] M5 旧库迁移脚本、config.yaml 镜像/导入导出
 
 ## 使用要点
@@ -81,7 +81,7 @@ docker compose -f docker/docker-compose.yml up -d --build
 - 输出目录可填相对路径（挂到生成根目录）或绝对路径。
 - 实时日志：任务操作列的文档图标打开抽屉；SSE 断线会自动重连。
 - 失效校验/域名替换：任务操作列的扳手图标。
-- 插件：全局开关在「插件管理 → 设置」（JSON 配置），任务可在编辑页用 JSON 覆盖。
+- 插件：UI 暂缓；后端仍会读取 plugin 表与任务 `plugin_json`（可通过 API 或 config.yaml 配置），后续再挂界面。
 - Webhook：「系统设置 → Webhook」复制地址；支持 `{"task":"tv"}`、`{"strmtask":"tv,movie"}`、Emby 删除事件（仅清理本地 .strm）。
 - 配置镜像：每次写操作后生成 `{data_dir}/config.yaml`（0600）；也可 `GET /api/config/export` 下载、`POST /api/config/import` 导入。
 - 旧库迁移：先启动新版一次完成建表，再执行
