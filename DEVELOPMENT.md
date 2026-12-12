@@ -67,8 +67,8 @@ alist-strm uninstall --purge
 ```
 
 数据默认在 `$PWD/alist-strm/{config,strm,logs}`，参数会写入 `config/cli.env`。
-宿主机目录是 root 的也没关系：容器入口会先 chown 到 `PUID:PGID`（默认 1000:1000）再降权运行。
-如果目录需要保持 root 所有，可传 `PUID=0 PGID=0`（容器内以 root 运行）。
+默认容器内以 **root** 运行（与原版一致），root 所属的挂载目录可直接写。
+如果需要非 root，传 `PUID=1000 PGID=1000`，入口会先 `chown` 并测试写入；挂载不支持 chown 时会自动回退 root。
 
 ### docker compose
 

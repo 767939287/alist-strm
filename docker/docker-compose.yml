@@ -5,7 +5,7 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
-    image: alist-strm:dev
+    image: ghcr.io/767939287/alist-strm:${IMAGE_TAG:-latest}
     container_name: alist-strm
     restart: unless-stopped
     ports:
@@ -16,6 +16,8 @@ services:
       - AS_STRM_ROOT=/strm
       - AS_LOG_DIR=/logs
       - TZ=Asia/Shanghai
+      - PUID=${PUID:-0}
+      - PGID=${PGID:-0}
       # 首次启动可直接创建管理员（设置后跳过引导页）
       # - AS_ADMIN_USERNAME=admin
       # - AS_ADMIN_PASSWORD=change-me

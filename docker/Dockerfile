@@ -49,8 +49,8 @@ WORKDIR /app/backend
 
 EXPOSE 5000
 
-ENV PUID=1000 \
-    PGID=1000
+ENV PUID=0 \
+    PGID=0
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:5000/api/health')"

@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.2.2（2026-12-12）
+
+- 默认运行用户改回与原版一致：root（不再要求宿主机目录可 chown）。
+- 仍支持 `PUID`/`PGID` 切换非 root；入口会先测试写入，失败时自动回退 root 并给出明确提示。
+- docker compose 默认镜像改为 GHCR 发布镜像，并透传 PUID/PGID。
+
 ## v0.2.1（2026-12-12）
 
 - 修复容器以 uid 1000 运行、宿主机 `/config` 为 root 时无法写 `secret.key`/数据库的问题。

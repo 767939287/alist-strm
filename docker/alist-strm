@@ -10,8 +10,8 @@ CONFIG_DIR="${CONFIG_DIR:-$BASE_DIR/config}"
 STRM_DIR="${STRM_DIR:-$BASE_DIR/strm}"
 LOGS_DIR="${LOGS_DIR:-$BASE_DIR/logs}"
 TZ="${TZ:-Asia/Shanghai}"
-PUID="${PUID:-1000}"
-PGID="${PGID:-1000}"
+PUID="${PUID:-0}"
+PGID="${PGID:-0}"
 ENV_FILE="$CONFIG_DIR/cli.env"
 
 if [ -f "$ENV_FILE" ]; then
@@ -29,8 +29,8 @@ CONFIG_DIR="${CONFIG_DIR:-$BASE_DIR/config}"
 STRM_DIR="${STRM_DIR:-$BASE_DIR/strm}"
 LOGS_DIR="${LOGS_DIR:-$BASE_DIR/logs}"
 TZ="${TZ:-Asia/Shanghai}"
-PUID="${PUID:-1000}"
-PGID="${PGID:-1000}"
+PUID="${PUID:-0}"
+PGID="${PGID:-0}"
 
 info() { printf '\033[36m[alist-strm]\033[0m %s\n' "$*"; }
 warn() { printf '\033[33m[alist-strm]\033[0m %s\n' "$*" >&2; }
@@ -240,7 +240,7 @@ alist-strm Docker CLI
   BASE_DIR=\$PWD/alist-strm  数据根目录
   CONFIG_DIR/STRM_DIR/LOGS_DIR  分别覆盖
   TZ=Asia/Shanghai
-  PUID=1000 PGID=1000       容器内运行用户（入口会 chown 挂载目录）
+  PUID=0 PGID=0             容器内运行用户（默认 root，与原版一致；可设 1000 非 root）
   ADMIN_USERNAME/ADMIN_PASSWORD  首次启动自动建管理员
   SETUP_TOKEN               首次初始化令牌
 

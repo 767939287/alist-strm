@@ -1,12 +1,12 @@
 {
     "stable": {
-        "version": "0.2.1",
+        "version": "0.2.2",
         "release_date": "2026-12-12",
         "download_url": "https://github.com/767939287/alist-strm/releases/latest",
-        "changelog": "v0.2.1：容器入口自动修复 /config 权限，新增 alist-strm Docker CLI。"
+        "changelog": "v0.2.2：默认与原版一致以 root 运行，兼容 root 所属挂载目录；可显式 PUID/PGID 切换非 root。"
     },
     "beta": {
-        "version": "0.2.1",
+        "version": "0.2.2",
         "release_date": "2026-12-12",
         "download_url": "https://github.com/767939287/alist-strm/releases/latest",
         "changelog": "同 stable。"
