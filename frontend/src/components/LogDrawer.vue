@@ -76,19 +76,22 @@ async function start(taskId: number) {
   buffer.value = []
   paused.value = false
   const runId = props.runId ?? undefined
+  let offset = 0
 
   try {
     const { data } = await api.get(`/tasks/${taskId}/logs`, {
       params: { limit: 500, ...(runId ? { run_id: runId } : {}) },
     })
     lines.value = (data.lines || []).map((line: string) => ({ line, level: levelOf(line) }))
+    offset = Number(data.offset || 0)
     scrollToBottom()
   } catch {
     /* a brand new task has no log yet */
   }
 
-  const suffix = runId ? `?run_id=${runId}` : ''
-  source = new EventSource(`/api/tasks/${taskId}/logs/stream${suffix}`)
+  const query = new URLSearchParams({ after: String(offset) })
+  if (runId) query.set('run_id', String(runId))
+  source = new EventSource(`/api/tasks/${taskId}/logs/stream?${query.toString()}`)
   connected.value = true
   source.addEventListener('log', (event) => {
     try {

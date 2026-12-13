@@ -8,7 +8,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -20,7 +20,6 @@ from app.core.db import get_db
 from app.models import Storage, Task, TaskRun, User
 from app.schemas import TaskIn, TaskOut, normalize_output_dir
 from app.services.config_snapshot import snapshot_best_effort
-from app.services.log_hub import log_hub
 from app.services.scheduler import get_next_run, refresh_jobs, validate_cron
 from app.services.task_engine import TaskBusyError, TaskNotFoundError, task_engine
 from app.services.validator import cleanup_files, replace_domain, validate_task
@@ -348,6 +347,23 @@ def _read_log_tail(path: Path, after: int, limit: int) -> dict[str, Any]:
     return {"lines": lines, "offset": position, "eof": position >= size}
 
 
+def _read_log_items(path: Path, after: int, limit: int) -> dict[str, Any]:
+    if not path.exists():
+        return {"items": [], "offset": after, "eof": True}
+    size = path.stat().st_size
+    if after > size:
+        after = 0
+    items: list[tuple[str, int]] = []
+    with path.open("r", encoding="utf-8", errors="replace") as handle:
+        handle.seek(after)
+        for _ in range(limit):
+            line = handle.readline()
+            if not line:
+                break
+            items.append((line.rstrip("\n"), handle.tell()))
+    return {"items": items, "offset": items[-1][1] if items else after, "eof": not items}
+
+
 @router.post("/{task_id}/validate")
 async def validate_strm(
     task_id: int,
@@ -423,31 +439,39 @@ async def task_logs(
 @router.get("/{task_id}/logs/stream")
 async def stream_task_logs(
     task_id: int,
+    request: Request,
     run_id: int | None = None,
+    after: int = Query(default=0, ge=0),
     db: AsyncSession = Depends(get_db),
 ) -> StreamingResponse:
     await _get_task(db, task_id)
-    history = await asyncio.to_thread(_read_log_tail, _log_file(task_id, run_id), 0, 300)
-    queue = log_hub.subscribe(task_id)
+    path = _log_file(task_id, run_id)
+    last_event_id = request.headers.get("last-event-id", "")
+    if last_event_id.isdigit():
+        after = max(after, int(last_event_id))
 
     async def event_stream():
-        try:
-            yield "retry: 3000\n\n"
-            for line in history["lines"]:
+        nonlocal after
+        yield "retry: 3000\n\n"
+        idle = 0
+        while True:
+            data = await asyncio.to_thread(_read_log_items, path, after, 500)
+            if data["offset"] < after:  # file was trimmed/rotated
+                after = 0
+                continue
+            for line, position in data["items"]:
                 payload = json.dumps({"run_id": run_id, "line": line}, ensure_ascii=False)
-                yield f"event: log\ndata: {payload}\n\n"
-            yield "event: ready\ndata: {}\n\n"
-            while True:
-                try:
-                    event = await asyncio.wait_for(queue.get(), timeout=15)
-                except asyncio.TimeoutError:
-                    yield ": keepalive\n\n"
-                    continue
-                if run_id is not None and event.get("run_id") != run_id:
-                    continue
-                yield f"event: log\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
-        finally:
-            log_hub.unsubscribe(task_id, queue)
+                yield f"id: {position}\nevent: log\ndata: {payload}\n\n"
+                after = position
+                idle = 0
+            if await request.is_disconnected():
+                break
+            if data["items"]:
+                continue
+            idle += 1
+            if idle % 30 == 0:
+                yield ": keepalive\n\n"
+            await asyncio.sleep(0.5)
 
     return StreamingResponse(
         event_stream(),

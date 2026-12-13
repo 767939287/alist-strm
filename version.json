@@ -1,12 +1,12 @@
 {
     "stable": {
-        "version": "0.3.0",
+        "version": "0.3.1",
         "release_date": "2026-12-13",
         "download_url": "https://github.com/767939287/alist-strm/releases/latest",
-        "changelog": "v0.3.0：新增「仅新增」任务模式，保留现有文件只补缺失；模式改为增量/仅新增/同步三选一。"
+        "changelog": "v0.3.1：修复任务日志抽屉重复显示；SSE 改为字节偏移续传，重连不重复。"
     },
     "beta": {
-        "version": "0.3.0",
+        "version": "0.3.1",
         "release_date": "2026-12-13",
         "download_url": "https://github.com/767939287/alist-strm/releases/latest",
         "changelog": "同 stable。"

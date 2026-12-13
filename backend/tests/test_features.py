@@ -253,3 +253,16 @@ def test_log_settings_roundtrip(admin):
 
     bad = admin.put("/api/settings", json={"task_log_max_lines": -1})
     assert bad.status_code == 400
+
+
+def test_log_stream_offsets(tmp_path):
+    from app.api.tasks import _read_log_items
+
+    path = tmp_path / "1.log"
+    path.write_text("one\ntwo\nthree\n", encoding="utf-8")
+
+    first = _read_log_items(path, 0, 2)
+    assert [line for line, _ in first["items"]] == ["one", "two"]
+    second = _read_log_items(path, first["offset"], 10)
+    assert [line for line, _ in second["items"]] == ["three"]
+    assert _read_log_items(path, second["offset"], 10)["items"] == []
