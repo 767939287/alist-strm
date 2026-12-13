@@ -72,7 +72,7 @@ const form = reactive({
   storage_id: undefined as number | undefined,
   remote_path: '',
   cron: '',
-  incremental: true,
+  mode: 'incremental' as string,
   mtime_check: false,
   keep_nfo: false,
   refresh_before_scan: false,
@@ -147,7 +147,7 @@ function resetForm() {
   form.storage_id = storages.value[0]?.id
   form.remote_path = '/'
   form.cron = ''
-  form.incremental = true
+  form.mode = 'incremental'
   form.mtime_check = false
   form.keep_nfo = false
   form.refresh_before_scan = false
@@ -176,7 +176,7 @@ function openEdit(row: TaskRow) {
   form.storage_id = row.storage_id
   form.remote_path = row.remote_path
   form.cron = row.cron
-  form.incremental = row.mode !== 'sync'
+  form.mode = row.mode || 'incremental'
   form.mtime_check = row.mtime_check
   form.keep_nfo = row.keep_nfo
   form.refresh_before_scan = row.refresh_before_scan
@@ -200,7 +200,7 @@ async function save() {
     local_name: form.local_name.trim(),
     cron: form.cron.trim(),
     enabled: form.enabled,
-    mode: form.incremental ? 'incremental' : 'sync',
+    mode: form.mode,
     mtime_check: form.mtime_check,
     keep_nfo: form.keep_nfo,
     refresh_before_scan: form.refresh_before_scan,
@@ -611,19 +611,18 @@ onBeforeUnmount(() => {
         </div>
       </el-form-item>
 
-      <el-form-item>
-        <div class="switch-row">
-          <el-switch v-model="form.incremental" />
-          <div>
-            <div>增量生成模式</div>
-            <div class="hint">
-              {{ form.incremental ? '仅新增文件，不清理远端已不存在的文件' : '同步生成：文件跟随远端，清理远端已不存在的文件' }}
-            </div>
-          </div>
+      <el-form-item label="生成模式">
+        <el-select v-model="form.mode" style="width: 100%">
+          <el-option label="增量：保留已有文件，内容变化才更新" value="incremental" />
+          <el-option label="仅新增：已有文件完全不碰，只补缺失" value="append" />
+          <el-option label="同步：跟随远端，删除远端已不存在的 STRM" value="sync" />
+        </el-select>
+        <div class="hint">
+          已有文件建议选「仅新增」；它会跳过所有已存在的 .strm 和刮削文件，只生成缺失的
         </div>
       </el-form-item>
 
-      <el-form-item v-if="!form.incremental">
+      <el-form-item v-if="form.mode === 'sync'">
         <div class="switch-row">
           <el-switch v-model="form.keep_nfo" />
           <div>

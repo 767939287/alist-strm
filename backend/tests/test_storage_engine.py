@@ -429,3 +429,32 @@ def test_preserve_remote_mtime(admin, tmp_path):
     assert _wait_for_run(admin, task2["id"])["status"] == "success"
     out2 = Path(settings.strm_root) / "mtime-out2"
     assert abs((out2 / "ep.strm").stat().st_mtime - remote_time) > 60
+
+
+def test_append_mode_keeps_existing_files(admin, tmp_path):
+    source = tmp_path / "append-src"
+    source.mkdir()
+    for name in ("a.mp4", "b.mp4"):
+        (source / name).write_bytes(b"0" * (3 * 1024 * 1024))
+    (source / "a.nfo").write_text("<movie/>", encoding="utf-8")
+
+    storage = _create_local_storage(admin, source)
+    out = Path(settings.strm_root) / "append-out"
+    out.mkdir(parents=True)
+    (out / "a.strm").write_text("OLD-STRM", encoding="utf-8")
+    (out / "a.nfo").write_text("OLD-NFO", encoding="utf-8")
+
+    task = _create_task(
+        admin,
+        storage["id"],
+        "append-out",
+        name="append-task",
+        mode="append",
+        copy_enabled=True,
+    )
+    assert admin.post(f"/api/tasks/{task['id']}/run").status_code == 202
+    assert _wait_for_run(admin, task["id"])["status"] == "success"
+
+    assert (out / "a.strm").read_text(encoding="utf-8") == "OLD-STRM"
+    assert (out / "a.nfo").read_text(encoding="utf-8") == "OLD-NFO"
+    assert (out / "b.strm").exists()

@@ -180,7 +180,7 @@ async def import_data(db: AsyncSession, data: dict[str, Any], replace: bool = Fa
             errors.append(f"跳过任务 {name}: {exc}")
             continue
         mode = str(item.get("mode") or "incremental")
-        if mode not in {"incremental", "sync"}:
+        if mode not in {"incremental", "sync", "append"}:
             mode = "incremental"
         values = {
             "storage_id": storage.id,

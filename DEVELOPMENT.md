@@ -105,6 +105,7 @@ docker compose -f docker/docker-compose.yml up -d --build
 - 每个任务的「生成前刷新 OpenList 目录」默认关；开启后会对遍历到的每个目录发 `refresh=true`。
 - 同步模式 + 关闭「保留本地刮削的文件」时，会连带删除失效 STRM 对应的 nfo/图片/字幕（含 -thumb/-poster/-fanart 变体）；开启时只删 .strm。
 - STRM 内容：配置了「基础地址」且开启签名时写入 `{base}/s/{storage}/{path}?sign=...`，播放时 302；否则写存储直链。
+- 任务模式：增量（保留已有、内容变化更新）/ 仅新增（已有文件完全不碰、只补缺）/ 同步（清理远端已不存在的 STRM）。
 - 日志：任务日志默认保留 1000 行，启动时清理 7 天前的任务日志与 app.log 轮转备份（设置页「日志」可改）。
 - 默认保留远端修改时间：STRM/复制文件 mtime = OpenList 的 modified（设置页可关）。
 - 输出目录可填相对路径（挂到生成根目录）或绝对路径。

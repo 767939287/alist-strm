@@ -200,7 +200,8 @@ class TaskEngine:
 
                 run_log.info(f"开始任务: {task.name}（触发: {trigger}）")
                 run_log.info(f"存储: {storage.name} ({storage.driver}) 远程路径: {task.remote_path}")
-                run_log.info(f"模式: {'增量' if task.mode == 'incremental' else '同步'} | 目录时间检查: {task.mtime_check}")
+                mode_label = {"incremental": "增量", "append": "仅新增", "sync": "同步"}.get(task.mode, task.mode)
+                run_log.info(f"模式: {mode_label} | 目录时间检查: {task.mtime_check}")
                 if task.refresh_before_scan:
                     run_log.info("生成前刷新: 开启（每个目录都会强制刷新）")
 
@@ -378,6 +379,9 @@ class TaskEngine:
                 run_log.debug(f"设置修改时间失败 {path}: {exc}")
 
         async def copy_entry(entry: Entry, target: Path) -> None:
+            if task.mode == "append" and target.exists():
+                stats["copy_skipped"] += 1
+                return
             if max_copy and entry.size > max_copy:
                 run_log.warning(f"跳过复制（超过上限 {max_copy // 1024 // 1024}MB）: {entry.path}")
                 stats["copy_skipped"] += 1
@@ -450,7 +454,7 @@ class TaskEngine:
                     cached_mtime = cache.get(entry.path)
                     if (
                         task.mtime_check
-                        and task.mode == "incremental"
+                        and task.mode in {"incremental", "append"}
                         and entry.modified is not None
                         and cached_mtime is not None
                         and abs(cached_mtime - entry.modified) < 1
@@ -473,6 +477,9 @@ class TaskEngine:
                     if replace_find:
                         content = content.replace(replace_find, replace_with)
                     if target.exists() and not full_overwrite:
+                        if task.mode == "append":
+                            stats["strm_unchanged"] += 1
+                            continue
                         try:
                             existing = target.read_text(encoding="utf-8").strip()
                         except OSError:

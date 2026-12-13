@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-TASK_MODES = ("incremental", "sync")
+TASK_MODES = ("incremental", "sync", "append")
 STORAGE_DRIVERS = ("openlist", "webdav", "local")
 
 _INVALID_NAME_CHARS = set('\\/:*?"<>|')
@@ -138,7 +138,7 @@ class TaskIn(BaseModel):
     local_name: str = Field(default="", max_length=255)
     cron: str = Field(default="", max_length=64)
     enabled: bool = True
-    mode: Literal["incremental", "sync"] = "incremental"
+    mode: Literal["incremental", "sync", "append"] = "incremental"
     mtime_check: bool = False
     keep_nfo: bool = False
     refresh_before_scan: bool = False
