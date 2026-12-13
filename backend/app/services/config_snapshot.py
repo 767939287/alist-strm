@@ -35,6 +35,8 @@ _SETTINGS_EXPORTED = {
     "url_encode",
     "sign_enabled",
     "refresh_before_scan_default",
+    "task_log_max_lines",
+    "log_retention_days",
 }
 
 

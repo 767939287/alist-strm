@@ -36,6 +36,8 @@ const form = reactive({
   sign_enabled: true,
   strm_root: '/strm',
   refresh_before_scan_default: false,
+  task_log_max_lines: 1000,
+  log_retention_days: 7,
 })
 
 const previewBase = computed(() => {
@@ -227,6 +229,8 @@ async function save() {
       url_encode: form.url_encode,
       sign_enabled: form.sign_enabled,
       refresh_before_scan_default: form.refresh_before_scan_default,
+      task_log_max_lines: Number(form.task_log_max_lines),
+      log_retention_days: Number(form.log_retention_days),
     })
     ElMessage.success('设置已保存')
   } catch (error) {
@@ -384,6 +388,23 @@ onMounted(() => {
             <div class="empty">还没有 Webhook 记录</div>
           </template>
         </el-table>
+      </el-tab-pane>
+
+      <el-tab-pane label="日志" name="logs">
+        <div class="section-title">日志清理</div>
+        <el-form label-position="top" class="settings-form">
+          <el-form-item label="任务日志最大行数">
+            <el-input-number v-model="form.task_log_max_lines" :min="0" :max="100000" controls-position="right" />
+            <div class="hint">每次任务结束只保留最后 N 行；0 = 不限制。默认 1000 行。</div>
+          </el-form-item>
+          <el-form-item label="日志保留天数">
+            <el-input-number v-model="form.log_retention_days" :min="0" :max="3650" controls-position="right" />
+            <div class="hint">启动时删除超过 N 天的任务日志和 app.log 轮转备份；0 = 不按天清理。默认 7 天。</div>
+          </el-form-item>
+        </el-form>
+        <div class="footer-actions">
+          <el-button type="primary" :loading="saving" @click="save">保存设置</el-button>
+        </div>
       </el-tab-pane>
 
       <el-tab-pane label="备份/恢复" name="backup">

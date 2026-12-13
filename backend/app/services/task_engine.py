@@ -178,6 +178,7 @@ class TaskEngine:
     async def _execute(self, run_id: int, task_id: int, trigger: str, options: dict) -> None:
         async with self._sem():
             run_log = RunLogger(task_id, run_id)
+            stored: dict = {}
             try:
                 async with SessionLocal() as db:
                     task = await db.get(Task, task_id)
@@ -231,6 +232,10 @@ class TaskEngine:
                 logger.exception("任务 %s 运行失败", task_id)
             finally:
                 run_log.close()
+                try:
+                    run_log.trim(int(stored.get("task_log_max_lines", 1000)))
+                except Exception:  # noqa: BLE001 - never fail a run on log cleanup
+                    logger.exception("截断任务日志失败 task=%s run=%s", task_id, run_id)
 
     async def _scan(
         self,

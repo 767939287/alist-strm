@@ -7,6 +7,7 @@ from datetime import datetime
 from pathlib import Path
 
 from app.core.config import settings
+from app.services.log_cleanup import trim_log_file
 from app.services.log_hub import log_hub
 
 
@@ -60,3 +61,9 @@ class RunLogger:
         for handler in list(self._logger.handlers):
             self._logger.removeHandler(handler)
             handler.close()
+
+    def trim(self, max_lines: int) -> int:
+        """Trim both the run file and latest.log after handlers are closed."""
+        removed = trim_log_file(self.path, max_lines)
+        removed += trim_log_file(self.path.parent / "latest.log", max_lines)
+        return removed

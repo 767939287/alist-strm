@@ -87,6 +87,20 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             except Exception:  # noqa: BLE001
                 logger.exception("加载 config.yaml 失败，继续使用数据库中的配置")
 
+    try:
+        from app.api.settings import load_settings
+        from app.services.log_cleanup import cleanup_logs
+
+        async with SessionLocal() as db:
+            stored = await load_settings(db)
+        cleaned = cleanup_logs(
+            int(stored.get("log_retention_days", 7)),
+            int(stored.get("task_log_max_lines", 1000)),
+        )
+        logger.info("日志清理完成: 删除 %s 个，截断 %s 行", cleaned["removed"], cleaned["trimmed"])
+    except Exception:  # noqa: BLE001 - logging cleanup must not block startup
+        logger.exception("日志清理失败，继续启动")
+
     await task_engine.recover_stale_runs()
     if settings.enable_scheduler and not scheduler.running:
         scheduler.start()

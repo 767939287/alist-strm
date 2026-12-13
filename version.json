@@ -1,13 +1,13 @@
 {
     "stable": {
-        "version": "0.2.8",
-        "release_date": "2026-12-12",
+        "version": "0.2.9",
+        "release_date": "2026-12-13",
         "download_url": "https://github.com/767939287/alist-strm/releases/latest",
-        "changelog": "v0.2.8：新任务默认不限速；结束日志输出本次生成 STRM 数量。"
+        "changelog": "v0.2.9：任务日志按行数截断，启动时清理过期日志，设置页可配置保留天数。"
     },
     "beta": {
-        "version": "0.2.8",
-        "release_date": "2026-12-12",
+        "version": "0.2.9",
+        "release_date": "2026-12-13",
         "download_url": "https://github.com/767939287/alist-strm/releases/latest",
         "changelog": "同 stable。"
     }

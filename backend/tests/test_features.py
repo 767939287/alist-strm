@@ -208,3 +208,48 @@ def test_task_list_reports_last_run_status(admin, tmp_path):
         time.sleep(0.1)
     assert status == "success"
     assert row["last_run_at"] is not None
+
+
+def test_log_trim_and_cleanup(tmp_path, monkeypatch):
+    import os
+    import time
+    from types import SimpleNamespace
+
+    from app.services import log_cleanup
+
+    monkeypatch.setattr(log_cleanup, "settings", SimpleNamespace(log_dir=tmp_path))
+    task_dir = tmp_path / "task_1"
+    task_dir.mkdir()
+
+    current = task_dir / "1.log"
+    current.write_text("\n".join(str(i) for i in range(10)) + "\n", encoding="utf-8")
+    assert log_cleanup.trim_log_file(current, 3) == 7
+    assert current.read_text(encoding="utf-8").splitlines() == ["7", "8", "9"]
+
+    old_task = task_dir / "2.log"
+    old_task.write_text("old\n", encoding="utf-8")
+    old_backup = tmp_path / "app.log.1"
+    old_backup.write_text("old\n", encoding="utf-8")
+    old_time = time.time() - 10 * 86400
+    os.utime(old_task, (old_time, old_time))
+    os.utime(old_backup, (old_time, old_time))
+
+    result = log_cleanup.cleanup_logs(retention_days=7, task_max_lines=3)
+    assert not old_task.exists()
+    assert not old_backup.exists()
+    assert current.exists()
+    assert result["removed"] == 2
+
+
+def test_log_settings_roundtrip(admin):
+    response = admin.put(
+        "/api/settings",
+        json={"task_log_max_lines": 50, "log_retention_days": 3},
+    )
+    assert response.status_code == 200, response.text
+    data = admin.get("/api/settings").json()
+    assert data["task_log_max_lines"] == 50
+    assert data["log_retention_days"] == 3
+
+    bad = admin.put("/api/settings", json={"task_log_max_lines": -1})
+    assert bad.status_code == 400

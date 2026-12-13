@@ -33,6 +33,8 @@ DEFAULTS: dict[str, Any] = {
     "refresh_before_scan_default": False,
     "max_copy_mb": 0,
     "preserve_mtime": True,
+    "task_log_max_lines": 1000,
+    "log_retention_days": 7,
 }
 
 
@@ -88,6 +90,9 @@ async def update_settings(payload: dict[str, Any], db: AsyncSession = Depends(ge
         if key == "size_threshold_mb":
             if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                 raise HTTPException(status_code=400, detail="size_threshold_mb 必须是非负整数")
+        if key in {"task_log_max_lines", "log_retention_days"}:
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise HTTPException(status_code=400, detail=f"{key} 必须是非负整数")
 
         row = await db.get(Setting, key)
         encoded = _encode(value)
